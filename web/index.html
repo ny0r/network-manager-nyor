@@ -516,6 +516,7 @@ function render(){
 let selectedGameSessionId="";
 let selectedGameSessionDetail=null;
 let selectedGameSessionDetailKey="";
+let selectedGameSessionDetailRenderKey="";
 function sessionDurationText(session){
   const end=session.endedAt||Math.floor(Date.now()/1000);
   const seconds=Math.max(0,end-(session.startedAt||end));
@@ -545,9 +546,16 @@ function renderGameSessionDetails(){
   const host=$("#gameSessionDetails");
   const session=selectedGameSessionDetail;
   if(!session||session.id!==selectedGameSessionId){
-    host.innerHTML='<div class="sub">Loading selected session details…</div>';
+    const loadingKey="loading:"+selectedGameSessionId;
+    if(selectedGameSessionDetailRenderKey!==loadingKey){
+      selectedGameSessionDetailRenderKey=loadingKey;
+      host.innerHTML='<div class="sub">Loading selected session details…</div>';
+    }
     return;
   }
+  const renderKey=session.id+":"+session.lastSampleAt;
+  if(selectedGameSessionDetailRenderKey===renderKey)return;
+  selectedGameSessionDetailRenderKey=renderKey;
   const m=session.metrics||{};
   const metricCards=[
     ["CPU",m.cpuPercent,"%"],["RAM",m.memoryPercent,"%"],
@@ -555,8 +563,9 @@ function renderGameSessionDetails(){
     ["1% low",m.onePercentLow,""],["0.1% low",m.zeroPointOneLow,""],
     ["Internet ping",m.pingMs," ms"],["Jitter",m.pingJitterMs," ms"],
     ["Packet loss",m.packetLossPercent,"%"],["Gateway ping",m.gatewayPingMs," ms"],
-    ["CPU temperature",m.cpuTempC,"°C"],["GPU temperature",m.gpuTempC,"°C"],
-    ["GPU load",m.gpuLoadPercent,"%"]
+    ["Gateway loss",m.gatewayPacketLossPercent,"%"],["CPU temperature",m.cpuTempC,"°C"],
+    ["GPU temperature",m.gpuTempC,"°C"],["GPU load",m.gpuLoadPercent,"%"],
+    ["Download",m.downloadBps," B/s"],["Upload",m.uploadBps," B/s"]
   ];
   const metricHTML=metricCards.map(([label,value,unit])=>
     '<div class="metric-card"><div class="metric-label">'+label+'</div><div class="sub" style="margin-top:7px;font-size:12px">'+sessionMetricText(value,unit,unit===" ms"||unit==="°C"?1:0)+'</div></div>'
@@ -573,9 +582,13 @@ function renderGameSessionDetails(){
     '<td>'+fmt(p.pingMs,p.havePing,1)+'</td>'+
     '<td>'+fmt(p.pingJitterMs,p.havePingJitter,1)+'</td>'+
     '<td>'+fmt(p.packetLossPercent,p.havePacketLoss,1)+'</td>'+
+    '<td>'+fmt(p.gatewayPingMs,p.haveGatewayPing,1)+'</td>'+
+    '<td>'+fmt(p.gatewayPacketLossPercent,p.haveGatewayPacketLoss,1)+'</td>'+
     '<td>'+fmt(p.cpuTempC,p.haveCpuTemp,1)+'</td>'+
     '<td>'+fmt(p.gpuTempC,p.haveGpuTemp,1)+'</td>'+
     '<td>'+fmt(p.gpuLoadPercent,p.haveGpuLoad)+'</td>'+
+    '<td>'+fmt(p.downloadBps,true,0)+'</td>'+
+    '<td>'+fmt(p.uploadBps,true,0)+'</td>'+
     '<td>'+esc((p.activeAlerts||[]).join(", ")||"—")+'</td></tr>'
   ).join("");
   const alerts=(session.alerts||[]).slice().reverse();
@@ -583,11 +596,11 @@ function renderGameSessionDetails(){
     '<div class="row" style="align-items:center;justify-content:space-between;gap:10px"><b>'+esc(session.gameExe)+'</b><span class="session-status">'+esc(session.status)+' · '+sessionDurationText(session)+'</span></div>'+
     '<div class="sub" style="margin-top:5px">Started '+when(session.startedAt)+' · '+(session.endedAt?"Ended "+when(session.endedAt):"Last sample "+when(session.lastSampleAt))+' · '+(session.sampleCount||samples.length)+' total samples; showing '+samples.length+' retained samples.</div>'+
     '<div class="metric-grid" style="margin-top:12px">'+metricHTML+'</div>'+
-    '<h3 style="margin-top:16px">Alert events <span class="sub">'+alerts.length+'</span></h3>'+
-    (alerts.length?alerts.map(a=>'<div class="session-alert"><b>'+esc(a.key)+'</b> · '+when(a.at)+'<div class="sub">'+esc(a.message)+'</div></div>').join(""):'<div class="sub">No performance alerts were recorded in this session.</div>')+
+    '<h3 style="margin-top:16px">Alert events <span class="sub">'+(session.alertCount||alerts.length)+'</span></h3>'+
+    (alerts.length?'<div class="sub" style="margin-bottom:7px">Showing '+alerts.length+' retained event details</div>'+alerts.map(a=>'<div class="session-alert"><b>'+esc(a.key)+'</b> · '+when(a.at)+'<div class="sub">'+esc(a.message)+'</div></div>').join(""):'<div class="sub">No performance alerts were recorded in this session.</div>')+
     '<h3 style="margin-top:16px">Timeline <span class="sub">Newest readings first</span></h3>'+
-    '<div class="session-samples"><table><thead><tr><th>Time</th><th>CPU %</th><th>RAM %</th><th>FPS</th><th>Frame ms</th><th>Ping ms</th><th>Jitter ms</th><th>Loss %</th><th>CPU °C</th><th>GPU °C</th><th>GPU %</th><th>Active alerts</th></tr></thead><tbody>'+
-    (rows||'<tr><td colspan="12">No samples available.</td></tr>')+
+    '<div class="session-samples"><table><thead><tr><th>Time</th><th>CPU %</th><th>RAM %</th><th>FPS</th><th>Frame ms</th><th>Ping ms</th><th>Jitter ms</th><th>Loss %</th><th>Gateway ms</th><th>Gateway loss %</th><th>CPU °C</th><th>GPU °C</th><th>GPU %</th><th>Down B/s</th><th>Up B/s</th><th>Active alerts</th></tr></thead><tbody>'+
+    (rows||'<tr><td colspan="16">No samples available.</td></tr>')+
     '</tbody></table></div>';
 }
 function renderGameSessions(){
@@ -596,7 +609,7 @@ function renderGameSessions(){
   const list=$("#gameSessionList");
   if(!sessions.length){
     list.innerHTML='<div class="empty">No game sessions recorded yet. Start a supported game to begin collecting session metrics.</div>';
-    selectedGameSessionId="";selectedGameSessionDetail=null;selectedGameSessionDetailKey="";
+    selectedGameSessionId="";selectedGameSessionDetail=null;selectedGameSessionDetailKey="";selectedGameSessionDetailRenderKey="";
     $("#gameSessionDetails").innerHTML='<div class="sub">Session metrics are stored locally in NYOR-Data/game-sessions.json.</div>';
     return;
   }
@@ -604,6 +617,7 @@ function renderGameSessions(){
     selectedGameSessionId=sessions[sessions.length-1].id;
     selectedGameSessionDetail=null;
     selectedGameSessionDetailKey="";
+    selectedGameSessionDetailRenderKey="";
   }
   const newest=sessions.slice().reverse();
   list.innerHTML=newest.map(session=>{
@@ -613,7 +627,7 @@ function renderGameSessions(){
     const avgPing=m.pingMs&&m.pingMs.count?m.pingMs.average.toFixed(0)+" ms":"ping unavailable";
     return '<button type="button" class="session-select'+(selected?" selected":"")+'" data-session-id="'+esc(session.id)+'">'+
       '<div class="session-select-main"><span>'+esc(session.gameExe)+'</span><span class="session-status">'+esc(session.status)+'</span></div>'+
-      '<div class="session-select-meta"><span>'+new Date(session.startedAt*1000).toLocaleString()+'</span><span>'+sessionDurationText(session)+'</span><span>'+avgFPS+'</span><span>'+avgPing+'</span><span>'+(session.alerts||[]).length+' alert events</span></div>'+
+      '<div class="session-select-meta"><span>'+new Date(session.startedAt*1000).toLocaleString()+'</span><span>'+sessionDurationText(session)+'</span><span>'+avgFPS+'</span><span>'+avgPing+'</span><span>'+(session.alertCount||0)+' alert events</span></div>'+
       '</button>';
   }).join("");
   const current=sessions.find(s=>s.id===selectedGameSessionId);
@@ -938,6 +952,7 @@ $("#gameSessionList").addEventListener("click",e=>{
   selectedGameSessionId=id;
   selectedGameSessionDetail=null;
   selectedGameSessionDetailKey="";
+  selectedGameSessionDetailRenderKey="";
   renderGameSessions();
 });
 $("#systemProcessList").addEventListener("click",e=>{
