@@ -681,6 +681,7 @@ type stateDTO struct {
 	Security       securityStatus  `json:"security"`
 	Hardware       hardwareMetrics `json:"hardware"`
 	PerformanceAlerts []PerformanceAlert `json:"performanceAlerts"`
+	GameSessions []GameSession `json:"gameSessions"`
 	RxBps     float64     `json:"rxBps"`
 	TxBps     float64     `json:"txBps"`
 	RxTotal   uint64      `json:"rxTotal"`
@@ -723,6 +724,11 @@ func (a *App) Snapshot() stateDTO {
 		Security:  a.security,
 		Hardware:  a.hardware,
 		PerformanceAlerts: append([]PerformanceAlert(nil), a.performanceAlerts...),
+		GameSessions: cloneGameSessions(a.gameSessions),
+	}
+	for i := range d.GameSessions {
+		d.GameSessions[i].Samples = nil
+		d.GameSessions[i].ActiveAlertKeys = nil
 	}
 	if profileName, _, ok := a.activeGameProfileLocked(); ok {
 		d.ActiveProfile = profileName
@@ -1014,4 +1020,17 @@ func (a *App) persistGameSessionsLocked(now time.Time) {
 		return
 	}
 	a.sessionLastPersist = now
+}
+
+
+// GameSessionDetail returns one full sample series for on-demand history viewing.
+func (a *App) GameSessionDetail(id string) (GameSession, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for i := range a.gameSessions {
+		if a.gameSessions[i].ID == id {
+			return cloneGameSessions([]GameSession{a.gameSessions[i]})[0], true
+		}
+	}
+	return GameSession{}, false
 }
