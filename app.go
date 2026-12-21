@@ -51,6 +51,7 @@ type App struct {
 
 	// bandwidth
 	rxBps, txBps     float64
+	haveBandwidth    bool
 	rxTotal, txTotal uint64
 	rxHist, txHist   []float64
 
@@ -379,6 +380,7 @@ func (a *App) netLoop() {
 				a.mu.Lock()
 				a.rxBps = float64(rx-lastRx) / dt
 				a.txBps = float64(tx-lastTx) / dt
+				a.haveBandwidth = true
 				a.rxTotal += rx - lastRx
 				a.txTotal += tx - lastTx
 				a.rxHist = push(a.rxHist, a.rxBps)
@@ -877,6 +879,7 @@ func (a *App) captureGameSessionSampleLocked(now time.Time) GameSessionSample {
 		At: now.Unix(),
 		DownloadBps: math.Max(0, a.rxBps),
 		UploadBps: math.Max(0, a.txBps),
+		HaveBandwidth: a.haveBandwidth,
 	}
 	if a.system.HaveCPU {
 		sample.CPUPercent, sample.HaveCPU = a.system.CPUPercent, true
@@ -887,16 +890,32 @@ func (a *App) captureGameSessionSampleLocked(now time.Time) GameSessionSample {
 
 	ping := calculatePingStats(a.pingLast, a.pingOK, a.pingHist, a.pingSamples, a.set.PingTarget)
 	if ping.Have && len(a.pingSamples) > 0 {
-		sample.PingMS, sample.HavePing = ping.Avg, true
 		sample.PacketLossPercent, sample.HavePacketLoss = ping.Loss, true
-		if len(a.pingSamples) > 1 {
-			sample.PingJitterMS, sample.HavePingJitter = ping.Jitter, len(a.pingSamples) > 1
+		successful := 0
+		for _, value := range a.pingSamples {
+			if value >= 0 {
+				successful++
+			}
+		}
+		if successful > 0 {
+			sample.PingMS, sample.HavePing = ping.Avg, true
+		}
+		if successful > 1 {
+			sample.PingJitterMS, sample.HavePingJitter = ping.Jitter, true
 		}
 	}
 	gateway := calculatePingStats(a.gatewayLast, a.gatewayOK, a.gatewayHist, a.gatewaySamples, a.gatewayTarget)
 	if gateway.Have {
-		sample.GatewayPingMS, sample.HaveGatewayPing = gateway.Avg, true
 		sample.GatewayPacketLossPercent, sample.HaveGatewayPacketLoss = gateway.Loss, true
+		successful := 0
+		for _, value := range a.gatewaySamples {
+			if value >= 0 {
+				successful++
+			}
+		}
+		if successful > 0 {
+			sample.GatewayPingMS, sample.HaveGatewayPing = gateway.Avg, true
+		}
 	}
 
 	hw := a.hardware
