@@ -24,6 +24,8 @@ var (
 	pSystemGlobalMemoryStatus = systemKernel32.NewProc("GlobalMemoryStatusEx")
 	pSystemQueryProcessImage  = systemKernel32.NewProc("QueryFullProcessImageNameW")
 	pSystemTerminateProcess   = systemKernel32.NewProc("TerminateProcess")
+	pSystemGetCurrentProcessID = systemKernel32.NewProc("GetCurrentProcessId")
+	pSystemProcessIDToSession  = systemKernel32.NewProc("ProcessIdToSessionId")
 	pSystemGetProcessMemInfo  = systemPSAPI.NewProc("GetProcessMemoryInfo")
 )
 
@@ -91,6 +93,20 @@ func readPlatformCounters() (platformCounters, error) {
 	}, nil
 }
 
+func processSessionID(pid uint32) (uint32, bool) {
+	var sessionID uint32
+	r, _, _ := pSystemProcessIDToSession.Call(uintptr(pid), uintptr(unsafe.Pointer(&sessionID)))
+	return sessionID, r != 0
+}
+
+func currentProcessSessionID() (uint32, bool) {
+	pid, _, _ := pSystemGetCurrentProcessID.Call()
+	if pid == 0 {
+		return 0, false
+	}
+	return processSessionID(uint32(pid))
+}
+
 func processMemoryBytes(pid uint32) uint64 {
 	h, err := syscall.OpenProcess(0x0400|0x0010, false, pid) // PROCESS_QUERY_INFORMATION | PROCESS_VM_READ
 	if err != nil {
@@ -116,9 +132,14 @@ func processMemoryBytes(pid uint32) uint64 {
 func listProcessDetails() []processDetails {
 	procs := listProcesses()
 	out := make([]processDetails, 0, len(procs))
+	currentSession, haveSession := currentProcessSessionID()
+	if !haveSession {
+		return out
+	}
 	for _, p := range procs {
 		name := strings.ToLower(p.Name)
-		if p.PID <= 4 || isProtectedProcess(name) || name == "nyor.exe" || name == "nyor-network-manager.exe" {
+		session, ok := processSessionID(p.PID)
+		if p.PID <= 4 || !ok || session != currentSession || isProtectedProcess(name) || name == "nyor.exe" || name == "nyor-network-manager.exe" {
 			continue
 		}
 		out = append(out, processDetails{
@@ -147,6 +168,11 @@ func terminateProcess(pid uint32, expectedName string) error {
 	if pid <= 4 || expectedName == "" || isProtectedProcess(expectedName) ||
 		expectedName == "nyor.exe" || expectedName == "nyor-network-manager.exe" {
 		return errors.New("this process is protected and cannot be ended from NYOR")
+	}
+	currentSession, currentOK := currentProcessSessionID()
+	targetSession, targetOK := processSessionID(pid)
+	if !currentOK || !targetOK || currentSession != targetSession {
+		return errors.New("NYOR can only end applications in its own Windows session")
 	}
 
 	h, err := syscall.OpenProcess(procQueryLimited|0x0001, false, pid) // PROCESS_TERMINATE
