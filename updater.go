@@ -170,6 +170,49 @@ func (u *Updater) Check() {
 	u.info.Status, u.info.Latest, u.info.Notes, u.info.CheckedAt = "available", strings.TrimPrefix(rel.Tag, "v"), notes, now
 	u.mu.Unlock()
 	log.Println("update available:", rel.Tag)
+	if u.app.Settings().AutoCheckUpdates {
+		go u.installAutomaticallyWhenIdle()
+	}
+}
+
+
+// installAutomaticallyWhenIdle waits until no supported game is running and
+// NYOR's own downloads are idle before replacing the running executable.
+// This avoids interrupting gameplay or an active file transfer.
+func (u *Updater) installAutomaticallyWhenIdle() {
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+
+	for {
+		if !u.app.Settings().AutoCheckUpdates {
+			return
+		}
+
+		u.app.mu.Lock()
+		gameRunning := len(u.app.gameNames) > 0
+		u.app.mu.Unlock()
+
+		downloadsBusy := false
+		for _, d := range u.app.dm.List() {
+			if d.Status == "downloading" || d.Status == "queued" {
+				downloadsBusy = true
+				break
+			}
+		}
+
+		if !gameRunning && !downloadsBusy {
+			if u.app.Settings().AutoCheckUpdates {
+				u.Apply()
+			}
+			return
+		}
+
+		select {
+		case <-ticker.C:
+		case <-u.app.quit:
+			return
+		}
+	}
 }
 
 func (u *Updater) get(rawURL string) (*http.Response, error) {
@@ -336,7 +379,7 @@ func (u *Updater) apply(assetURL, hashURL string, size int64) error {
 	return nil
 }
 
-// loop checks on start-up and every 6 hours when enabled.
+// loop checks on start-up and every hour when enabled.
 func (u *Updater) loop() {
 	select {
 	case <-time.After(15 * time.Second):
@@ -348,7 +391,7 @@ func (u *Updater) loop() {
 			u.Check()
 		}
 		select {
-		case <-time.After(6 * time.Hour):
+		case <-time.After(time.Hour):
 		case <-u.app.quit:
 			return
 		}
