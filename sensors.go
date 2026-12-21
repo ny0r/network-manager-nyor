@@ -41,9 +41,9 @@ type frameMetrics struct {
 type hwInfoMetrics struct {
 	Connected   bool    `json:"connected"`
 	UpdatedAt   int64   `json:"updatedAt"`
-	CPUtempC    float64 `json:"cpuTempC"`
+	CPUTempC    float64 `json:"cpuTempC"`
 	GPUtempC    float64 `json:"gpuTempC"`
-	GPUusage    float64 `json:"gpuUsage"`
+	GPUUsage    float64 `json:"gpuUsage"`
 	HaveCPUTemp bool    `json:"haveCpuTemp"`
 	HaveGPUTemp bool    `json:"haveGpuTemp"`
 	HaveGPUUsage bool   `json:"haveGpuUsage"`
@@ -323,4 +323,137 @@ func readHWiNFOCSV(path string, now time.Time) (hwInfoMetrics, error) {
 	latest.UpdatedAt = info.ModTime().Unix()
 	latest.Status = "Live · HWiNFO CSV"
 	return latest, nil
+}
+
+
+// RTSS Shared Memory V2 uses a versioned header and variable-sized app entries.
+// These helpers decode only stable read-only fields; the Windows adapter bounds
+// the mapping and each entry before calling this parser.
+const (
+	rtssSignature          = uint32(0x52545353) // 'RTSS'
+	rtssHeaderSize         = 36
+	rtssEntryMinSize       = 284
+	rtssPIDOffset          = 0
+	rtssTime0Offset        = 268
+	rtssTime1Offset        = 272
+	rtssFramesOffset       = 276
+	rtssFrameTimeOffset    = 280
+	rtssOnePercentLowOffset = 9176 // v2.13+, DWORD in tenths of FPS
+	rtssZeroPointOneLowOffset = 9180
+)
+
+type rtssSharedHeader struct {
+	Version       uint32
+	AppEntrySize  uint32
+	AppArrayOffset uint32
+	AppArrayCount uint32
+}
+
+func readLE32(data []byte, offset int) (uint32, bool) {
+	if offset < 0 || offset+4 > len(data) {
+		return 0, false
+	}
+	return uint32(data[offset]) |
+		uint32(data[offset+1])<<8 |
+		uint32(data[offset+2])<<16 |
+		uint32(data[offset+3])<<24, true
+}
+
+func decodeRTSSHeader(data []byte) (rtssSharedHeader, error) {
+	if len(data) < rtssHeaderSize {
+		return rtssSharedHeader{}, errors.New("RTSS shared-memory header is truncated")
+	}
+	signature, _ := readLE32(data, 0)
+	if signature != rtssSignature {
+		return rtssSharedHeader{}, errors.New("RTSS shared-memory signature is invalid")
+	}
+	version, _ := readLE32(data, 4)
+	if version < 0x00020000 {
+		return rtssSharedHeader{}, errors.New("RTSS shared-memory version 2.0 or later is required")
+	}
+	entrySize, _ := readLE32(data, 8)
+	arrayOffset, _ := readLE32(data, 12)
+	arrayCount, _ := readLE32(data, 16)
+	if entrySize < rtssEntryMinSize || entrySize > 1<<20 {
+		return rtssSharedHeader{}, errors.New("RTSS application entry size is outside supported bounds")
+	}
+	if arrayCount > 256 {
+		return rtssSharedHeader{}, errors.New("RTSS application entry count is outside supported bounds")
+	}
+	if uint64(arrayOffset)+uint64(entrySize)*uint64(arrayCount) > uint64(len(data)) {
+		return rtssSharedHeader{}, errors.New("RTSS application array exceeds the shared-memory mapping")
+	}
+	return rtssSharedHeader{
+		Version: version, AppEntrySize: entrySize,
+		AppArrayOffset: arrayOffset, AppArrayCount: arrayCount,
+	}, nil
+}
+
+func decodeRTSSEntry(entry []byte, version uint32, targetPID uint32, now time.Time) (frameMetrics, bool) {
+	pid, ok := readLE32(entry, rtssPIDOffset)
+	if !ok || pid == 0 || pid != targetPID {
+		return frameMetrics{}, false
+	}
+
+	result := frameMetrics{Connected: true, UpdatedAt: now.Unix(), Status: "RTSS · game detected"}
+	time0, haveTime0 := readLE32(entry, rtssTime0Offset)
+	time1, haveTime1 := readLE32(entry, rtssTime1Offset)
+	frames, haveFrames := readLE32(entry, rtssFramesOffset)
+	frameTime, haveFrameTime := readLE32(entry, rtssFrameTimeOffset)
+
+	if haveFrameTime && frameTime > 0 {
+		result.FrameTimeMS = float64(frameTime) / 1000.0
+		result.HaveFrameTime = result.FrameTimeMS > 0 && result.FrameTimeMS <= 1000
+		if result.HaveFrameTime {
+			result.FPS = 1000.0 / result.FrameTimeMS
+			result.HaveFPS = result.FPS > 0 && result.FPS <= 1000
+		}
+	}
+	if !result.HaveFPS && haveTime0 && haveTime1 && haveFrames && time1 > time0 && frames > 0 {
+		result.FPS = float64(frames) * 1000.0 / float64(time1-time0)
+		result.HaveFPS = result.FPS > 0 && result.FPS <= 1000
+		if result.HaveFPS && !result.HaveFrameTime {
+			result.FrameTimeMS = 1000.0 / result.FPS
+			result.HaveFrameTime = true
+		}
+	}
+
+	if version >= 0x0002000D {
+		if len(entry) >= rtssZeroPointOneLowOffset+4 {
+			if low, ok := readLE32(entry, rtssOnePercentLowOffset); ok && low > 0 {
+				result.OnePercentLow = float64(low) / 10.0
+				result.HaveOnePercent = result.OnePercentLow <= 1000
+			}
+			if low, ok := readLE32(entry, rtssZeroPointOneLowOffset); ok && low > 0 {
+				result.ZeroPointOneLow = float64(low) / 10.0
+				result.HaveZeroPointOne = result.ZeroPointOneLow <= 1000
+			}
+		}
+	}
+	return result, true
+}
+
+func findRTSSGameMetrics(data []byte, targetPID uint32, now time.Time) (frameMetrics, error) {
+	header, err := decodeRTSSHeader(data)
+	if err != nil {
+		return frameMetrics{Status: err.Error()}, err
+	}
+	if targetPID == 0 {
+		return frameMetrics{Connected: true, Status: "RTSS connected · waiting for a foreground game"}, nil
+	}
+
+	for i := uint32(0); i < header.AppArrayCount; i++ {
+		offset := uint64(header.AppArrayOffset) + uint64(i)*uint64(header.AppEntrySize)
+		end := offset + uint64(header.AppEntrySize)
+		if end > uint64(len(data)) {
+			return frameMetrics{Status: "RTSS application entry is truncated"}, errors.New("RTSS application entry is truncated")
+		}
+		if metrics, ok := decodeRTSSEntry(data[int(offset):int(end)], header.Version, targetPID, now); ok {
+			if !metrics.HaveFPS {
+				metrics.Status = "RTSS connected · waiting for frame statistics"
+			}
+			return metrics, nil
+		}
+	}
+	return frameMetrics{Connected: true, Status: "RTSS connected · waiting for game statistics"}, nil
 }
