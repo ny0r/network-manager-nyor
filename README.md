@@ -36,7 +36,7 @@ A release missing either the EXE or its checksum is refused by the updater.
 
 The game overlay is a separate, click-through Windows window (no game injection or graphics hooks). It follows the foreground detected game and is most reliable in borderless-windowed mode; exclusive fullscreen can prevent third-party overlays from appearing. Press Ctrl+Shift+O to hide or show it while a game is active.
 
-The Performance & Health tab reads CPU load and physical memory directly from Windows, reports Defender and firewall state without changing security settings, and lists background applications by memory use. End Task is a user-confirmed action; Windows-critical processes, NYOR and detected games are protected. Defender/firewall status is shown as unknown if Windows cannot provide it.
+The Performance & Health tab reads CPU load and physical memory directly from Windows, reports Defender and firewall state without changing security settings, and lists background applications by memory use. End Task is a user-confirmed action; Windows-critical processes, NYOR and configured games are protected. Defender/firewall status is shown as unknown if Windows cannot provide it.
 
 Per-game profiles can override NYOR's own download pause/limit and Above Normal process-priority behavior for selected game executables. FPS, GPU utilization and hardware temperatures are not read by the basic Windows counters; use a supported sensor tool such as RTSS or HWiNFO for those metrics.
 
