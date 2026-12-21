@@ -464,7 +464,9 @@ func (s *Server) handleGameSessionsExport(w http.ResponseWriter, r *http.Request
 			eventsByTime[alert.At] = append(eventsByTime[alert.At], alert.Key+": "+alert.Message)
 		}
 		if len(session.Samples) == 0 {
-			_ = writer.Write([]string{session.ID, session.GameExe, session.Status, started, ended})
+			row := make([]string, len(header))
+			row[0], row[1], row[2], row[3], row[4] = session.ID, session.GameExe, session.Status, started, ended
+			_ = writer.Write(row)
 			continue
 		}
 		for _, sample := range session.Samples {
@@ -485,8 +487,8 @@ func (s *Server) handleGameSessionsExport(w http.ResponseWriter, r *http.Request
 				csvFloat(sample.CPUTempC, sample.HaveCPUTemp),
 				csvFloat(sample.GPUTempC, sample.HaveGPUTemp),
 				csvFloat(sample.GPULoadPercent, sample.HaveGPULoad),
-				csvFloat(sample.DownloadBps, true),
-				csvFloat(sample.UploadBps, true),
+				csvFloat(sample.DownloadBps, sample.HaveBandwidth),
+				csvFloat(sample.UploadBps, sample.HaveBandwidth),
 				strings.Join(sample.ActiveAlerts, "; "),
 				strings.Join(eventsByTime[sample.At], "; "),
 			}
