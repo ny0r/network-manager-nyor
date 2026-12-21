@@ -481,7 +481,7 @@ function drawSystemProcesses(){
       :'<span class="sub">Protected</span>';
     return '<div class="proc-row"><div class="proc-name" title="'+esc(p.name)+'">'+esc(p.name)+' <span class="sub">#'+p.pid+'</span></div><div class="proc-meta">'+fmtBytes(p.memoryBytes)+'</div>'+action+'</div>';
   }).join("");
-  $("#processMeta").textContent=systemProcs.length+" processes shown · sorted by private memory usage · protected Windows and game processes are excluded from End Task";
+  $("#processMeta").textContent=systemProcs.length+" processes shown · sorted by memory use · protected Windows and game processes are excluded from End Task";
 }
 async function endBackgroundProcess(pid,name){
   if(!confirm("End "+name+" (PID "+pid+")? Any unsaved work in this app may be lost."))return;
