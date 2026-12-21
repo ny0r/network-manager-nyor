@@ -189,12 +189,16 @@ func (s *Server) handleSystemProcesses(w http.ResponseWriter, r *http.Request) {
 	for _, pid := range s.app.gamePIDs {
 		gamePIDs[pid] = true
 	}
+	customGames := make(map[string]bool, len(s.app.set.CustomGames))
+	for _, name := range s.app.set.CustomGames {
+		customGames[name] = true
+	}
 	s.app.mu.Unlock()
 
 	processes := listProcessDetails()
 	for i := range processes {
 		name := strings.ToLower(processes[i].Name)
-		if gamePIDs[processes[i].PID] || builtinGames[name] {
+		if gamePIDs[processes[i].PID] || builtinGames[name] || customGames[name] {
 			processes[i].CanTerminate = false
 		}
 	}
@@ -225,7 +229,18 @@ func (s *Server) handleTerminateProcess(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
+	customGame := false
+	for _, game := range s.app.set.CustomGames {
+		if game == name {
+			customGame = true
+			break
+		}
+	}
 	s.app.mu.Unlock()
+	if customGame {
+		writeJSON(w, 403, map[string]string{"error": "this executable is registered as a game and is protected"})
+		return
+	}
 
 	found := false
 	for _, p := range listProcesses() {
