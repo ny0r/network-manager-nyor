@@ -57,7 +57,7 @@ func defaultSettings(dataDir string) Settings {
 func normalizeExe(s string) string {
 	s = strings.ToLower(strings.TrimSpace(s))
 	s = filepath.Base(strings.ReplaceAll(s, "\\", "/"))
-	if s == "" || s == "." || s == ".." || s == "/" || strings.ContainsAny(s, `<>:"|?*`) || strings.ContainsAny(s, "\\x00\\r\\n") {
+	if s == "" || s == "." || s == ".." || s == "/" || strings.ContainsAny(s, `<>:"|?*`) || strings.ContainsAny(s, "\x00\r\n") {
 		return ""
 	}
 	if !strings.HasSuffix(s, ".exe") {
