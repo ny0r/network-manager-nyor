@@ -431,7 +431,7 @@ func csvFloat(value float64, available bool) string {
 
 func (s *Server) handleGameSessionsExport(w http.ResponseWriter, r *http.Request) {
 	s.app.mu.Lock()
-	sessions := cloneGameSessions(s.app.gameSessions)
+	sessions := sanitizeGameSessionHistory(cloneGameSessions(s.app.gameSessions))
 	s.app.mu.Unlock()
 
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
