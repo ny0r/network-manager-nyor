@@ -217,7 +217,7 @@ input[type=range]{accent-color:var(--accent);width:180px}
       <label class="f" style="align-items:flex-start;flex-direction:column"><div class="lbl"><b>Download folder</b></div>
         <input type="text" id="sDir" style="width:100%" spellcheck="false"></label>
       <label class="f"><div class="lbl"><b>Automatic updates</b><span id="updLine">Checks and installs updates when you're not gaming or downloading</span></div>
-        <span class="row"><button class="btn ghost sm" id="updCheck">Check now</button><span class="switch"><input type="checkbox" id="sAutoUpd"><i></i></span></span></label>
+        <span class="row"><button class="btn ghost sm" id="updCheck">Check now</button><button class="btn sm" id="updInstall" style="display:none">Update now</button><span class="switch"><input type="checkbox" id="sAutoUpd"><i></i></span></span></label>
       <div class="sub">Settings live in <span id="dataDir"></span> next to the app. Delete that folder to reset.</div>
     </div>
   </div>
@@ -311,7 +311,9 @@ function render(){
 }
 
 function renderUpdate(){
-  const u=S.update,box=$("#upd"),bar=$("#uBar"),btn=$("#uBtn");
+  const u=S.update,box=$("#upd"),bar=$("#uBar"),btn=$("#uBtn"),install=$("#updInstall");
+  install.style.display=u.status==="available"?"":"none";
+  install.disabled=u.status!=="available";
   const show=["available","downloading","installing"].includes(u.status)||(u.status==="error"&&u.latest);
   box.style.display=show?"flex":"none";bar.style.display=u.status==="downloading"?"block":"none";
   if(show){
@@ -410,6 +412,21 @@ document.querySelectorAll("#pane-settings input,#pane-settings select").forEach(
 
 $("#uBtn").onclick=async()=>{const r=$("#uBtn").dataset.retry;$("#uBtn").dataset.retry="";$("#uBtn").disabled=true;try{await api(r?"/api/update/check":"/api/update/apply",{})}catch(e){toast(e.message)}tick()};
 $("#updCheck").onclick=async()=>{await api("/api/update/check",{});toast("Checking for updates…");tick()};
+$("#updInstall").onclick=async()=>{
+  const button=$("#updInstall");
+  if(!S||S.update.status!=="available")return;
+  button.disabled=true;
+  button.textContent="Starting…";
+  try{
+    await api("/api/update/apply",{});
+    toast("Starting verified update…");
+    await tick();
+  }catch(e){
+    button.disabled=false;
+    button.textContent="Update now";
+    toast(e.message);
+  }
+};
 bind("#sAutoUpd","change",()=>saveSettings({autoCheckUpdates:$("#sAutoUpd").checked}));
 async function addGame(name){
   if(!name.trim())return;
