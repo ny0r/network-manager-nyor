@@ -105,6 +105,7 @@ type GameSessionSample struct {
 	HaveGPULoad              bool     `json:"haveGpuLoad,omitempty"`
 	DownloadBps              float64  `json:"downloadBps,omitempty"`
 	UploadBps                float64  `json:"uploadBps,omitempty"`
+	HaveBandwidth             bool     `json:"haveBandwidth,omitempty"`
 	ActiveAlerts             []string `json:"activeAlerts,omitempty"`
 }
 
@@ -164,8 +165,8 @@ func appendGameSessionSample(session *GameSession, sample GameSessionSample, act
 	add(&m.CPUTempC, sample.CPUTempC, sample.HaveCPUTemp)
 	add(&m.GPUTempC, sample.GPUTempC, sample.HaveGPUTemp)
 	add(&m.GPULoadPercent, sample.GPULoadPercent, sample.HaveGPULoad)
-	add(&m.DownloadBps, sample.DownloadBps, true)
-	add(&m.UploadBps, sample.UploadBps, true)
+	add(&m.DownloadBps, sample.DownloadBps, sample.HaveBandwidth)
+	add(&m.UploadBps, sample.UploadBps, sample.HaveBandwidth)
 
 	activeKeys := mergeSessionAlertKeys(nil, activeAlerts)
 	for _, alert := range activeAlerts {
@@ -417,8 +418,8 @@ func sanitizeSessionSample(s *GameSessionSample) {
 	check(&s.CPUTempC, &s.HaveCPUTemp, -10, 150)
 	check(&s.GPUTempC, &s.HaveGPUTemp, -10, 150)
 	check(&s.GPULoadPercent, &s.HaveGPULoad, 0, 100)
-	check(&s.DownloadBps, boolPtr(true), 0, 1e15)
-	check(&s.UploadBps, boolPtr(true), 0, 1e15)
+	check(&s.DownloadBps, &s.HaveBandwidth, 0, 1e15)
+	check(&s.UploadBps, &s.HaveBandwidth, 0, 1e15)
 	s.ActiveAlerts = sanitizeAlertKeys(s.ActiveAlerts)
 }
 
