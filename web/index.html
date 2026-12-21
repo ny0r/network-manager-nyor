@@ -529,7 +529,7 @@ function sessionMetricText(metric,unit,digits=0){
   return metric.average.toFixed(digits)+unit+" avg · "+metric.minimum.toFixed(digits)+"–"+metric.maximum.toFixed(digits)+unit;
 }
 function sessionLoadDetail(session){
-  const key=session.id+":"+session.lastSampleAt;
+  const key=session.id+":"+Math.floor((session.lastSampleAt||0)/30);
   if(selectedGameSessionDetailKey===key)return;
   selectedGameSessionDetailKey=key;
   api("/api/sessions/detail?id="+encodeURIComponent(session.id)).then(detail=>{
@@ -587,8 +587,8 @@ function renderGameSessionDetails(){
     '<td>'+fmt(p.cpuTempC,p.haveCpuTemp,1)+'</td>'+
     '<td>'+fmt(p.gpuTempC,p.haveGpuTemp,1)+'</td>'+
     '<td>'+fmt(p.gpuLoadPercent,p.haveGpuLoad)+'</td>'+
-    '<td>'+fmt(p.downloadBps,true,0)+'</td>'+
-    '<td>'+fmt(p.uploadBps,true,0)+'</td>'+
+    '<td>'+fmt(p.downloadBps,p.haveBandwidth,0)+'</td>'+
+    '<td>'+fmt(p.uploadBps,p.haveBandwidth,0)+'</td>'+
     '<td>'+esc((p.activeAlerts||[]).join(", ")||"—")+'</td></tr>'
   ).join("");
   const alerts=(session.alerts||[]).slice().reverse();
