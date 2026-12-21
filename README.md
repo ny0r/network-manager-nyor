@@ -41,3 +41,13 @@ The Performance & Health tab reads CPU load and physical memory directly from Wi
 Per-game profiles can override NYOR's own download pause/limit and Above Normal process-priority behavior for selected game executables. FPS, GPU utilization and hardware temperatures are not read by the basic Windows counters; use a supported sensor tool such as RTSS or HWiNFO for those metrics.
 
 Speed limiting applies to NYOR's own downloads; it does not throttle other programs.
+
+
+## Game hardware sensors
+
+The Performance & Health tab and in-game overlay can show optional hardware and frame-rate telemetry:
+
+- **RTSS:** NYOR opens `RTSSSharedMemoryV2` with read-only access and matches the detected foreground game PID. RTSS must be running and must be able to hook the game. FPS and frame time are shown only when RTSS has valid measurements; 1% and 0.1% lows require an RTSS version that exposes those fields.
+- **HWiNFO:** In HWiNFO Sensors, enable CSV logging (the green `+` logging control), select the CPU temperature, GPU temperature and GPU load sensors, and leave logging active while gaming. In NYOR → Performance & Health → Gaming hardware sensors, select the generated CSV file with **Browse**. NYOR reads a bounded portion of the log and hides values when the file has not been updated for 15 seconds. NYOR does not start or change HWiNFO logging.
+
+NYOR uses HWiNFO's CSV export rather than its shared-memory interface so the public-source repository does not include HWiNFO's restricted shared-memory interface implementation. RTSS integration is read-only and does not write OSD slots or change RTSS settings. Missing or unsupported sensors are shown as unavailable rather than estimated.
