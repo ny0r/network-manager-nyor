@@ -405,6 +405,21 @@ func resolveV4(host string) net.IP {
 
  // ---------- system and security health ----------
 
+func cpuPercent(previous, current platformCounters) (float64, bool) {
+	if current.Kernel < previous.Kernel || current.User < previous.User || current.Idle < previous.Idle {
+		return 0, false
+	}
+	total := (current.Kernel - previous.Kernel) + (current.User - previous.User)
+	if total == 0 {
+		return 0, false
+	}
+	idle := current.Idle - previous.Idle
+	if idle > total {
+		idle = total
+	}
+	return math.Max(0, math.Min(100, (float64(total)-float64(idle))*100/float64(total))), true
+}
+
 func (a *App) systemLoop() {
 	t := time.NewTicker(2 * time.Second)
 	defer t.Stop()
@@ -418,14 +433,12 @@ func (a *App) systemLoop() {
 			a.system.MemoryUsed = current.MemoryUsed
 			a.system.MemoryTotal = current.MemoryTotal
 			a.system.HaveMemory = current.MemoryTotal > 0
-			if havePrevious && current.Kernel >= previous.Kernel && current.User >= previous.User && current.Idle >= previous.Idle {
-				total := (current.Kernel - previous.Kernel) + (current.User - previous.User)
-				idle := current.Idle - previous.Idle
-				if total > 0 {
-					if idle > total {
-						idle = total
-					}
-					a.system.CPUPercent = math.Max(0, math.Min(100, (float64(total)-float64(idle))*100/float64(total)))
+			if current.MemoryTotal > 0 {
+				a.system.MemoryPercent = math.Max(0, math.Min(100, float64(current.MemoryUsed)*100/float64(current.MemoryTotal)))
+			}
+			if havePrevious {
+				if percent, ok := cpuPercent(previous, current); ok {
+					a.system.CPUPercent = percent
 					a.system.HaveCPU = true
 				}
 			}
