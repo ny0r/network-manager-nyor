@@ -117,7 +117,9 @@ input:focus,select:focus{border-color:var(--accent)}
 .proc-row .proc-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .proc-row .proc-meta{font-size:11px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
 .proc-row button{padding:5px 9px}
-.profile-editor{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:end}
+.profile-editor{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;align-items:end}
+.network-output{white-space:pre-wrap;overflow:auto;max-height:280px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px;font:12px/1.55 ui-monospace,Consolas,monospace;color:var(--text)}
+.diag-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .profile-field{display:grid;gap:5px;min-width:0}
 .profile-field label{color:var(--muted);font-size:11px;font-weight:600}
 .profile-field select,.profile-field input{width:100%}
@@ -176,6 +178,7 @@ input[type=range]{accent-color:var(--accent);width:180px}
 <nav class="tabs" id="tabs">
   <button data-tab="dl" class="on">Downloads</button>
   <button data-tab="games">Games</button>
+  <button data-tab="network">Network diagnostics</button>
   <button data-tab="performance">Performance & Health</button>
   <button data-tab="settings">Settings</button>
 </nav>
@@ -189,6 +192,54 @@ input[type=range]{accent-color:var(--accent);width:180px}
     <div class="err" id="dlErr"></div>
     <div class="sub" id="dlNote"></div>
     <div id="dlList"></div>
+  </div>
+</section>
+
+
+<section class="pane" id="pane-network">
+  <div class="cols">
+    <div class="card">
+      <h3>Local gateway <span class="sub">Auto-detected route</span></h3>
+      <div class="metric-grid">
+        <div class="metric-card"><div class="metric-label">GATEWAY</div><div class="big" id="gatewayTarget">—</div><div class="sub">Default IPv4 route</div></div>
+        <div class="metric-card"><div class="metric-label">GATEWAY PING</div><div class="big" id="gatewayPing">—</div><div class="sub" id="gatewayPingSub">Waiting for measurements</div></div>
+      </div>
+      <canvas id="cGateway" style="width:100%;height:70px;margin-top:10px"></canvas>
+      <div class="health-row"><span>Average / jitter</span><b id="gatewayStats">—</b></div>
+      <div class="health-row"><span>Packet loss</span><b id="gatewayLoss">—</b></div>
+      <div class="sub" style="margin-top:10px">Gateway replies help separate local Wi-Fi/Ethernet problems from upstream Internet issues.</div>
+    </div>
+    <div class="card">
+      <h3>Internet connection <span class="sub">Configured ping target</span></h3>
+      <div class="metric-grid">
+        <div class="metric-card"><div class="metric-label">TARGET</div><div class="big" id="internetTarget">1.1.1.1</div><div class="sub">Change in Settings</div></div>
+        <div class="metric-card"><div class="metric-label">INTERNET PING</div><div class="big" id="internetPing">—</div><div class="sub" id="internetPingSub">Waiting for measurements</div></div>
+      </div>
+      <canvas id="cInternetPing" style="width:100%;height:70px;margin-top:10px"></canvas>
+      <div class="health-row"><span>Average / jitter</span><b id="internetStats">—</b></div>
+      <div class="health-row"><span>Packet loss</span><b id="internetLoss">—</b></div>
+      <div class="sub" style="margin-top:10px">A stable gateway with poor Internet ping usually points beyond your local router; compare routes before drawing conclusions.</div>
+    </div>
+  </div>
+  <div class="cols" style="margin-top:14px">
+    <div class="card">
+      <h3>DNS lookup <span class="sub">Uses Windows configured DNS</span></h3>
+      <div class="row">
+        <input type="text" id="dnsTarget" class="grow" value="example.com" spellcheck="false" placeholder="Hostname">
+        <button class="btn" id="dnsTest">Test DNS</button>
+      </div>
+      <div class="sub" id="dnsMeta" style="margin-top:10px">Measures name resolution through your current Windows DNS configuration. It does not change DNS settings.</div>
+      <pre class="network-output" id="dnsOutput" style="margin-top:10px">No DNS test run yet.</pre>
+    </div>
+    <div class="card">
+      <h3>Traceroute <span class="sub">Up to 12 hops</span></h3>
+      <div class="row">
+        <input type="text" id="traceTarget" class="grow" value="1.1.1.1" spellcheck="false" placeholder="IP address or hostname">
+        <button class="btn" id="traceRun">Trace route</button>
+      </div>
+      <div class="sub" id="traceMeta" style="margin-top:10px">Runs only when you click Trace route. Some routers do not reply to traceroute probes.</div>
+      <pre class="network-output" id="traceOutput" style="margin-top:10px">No traceroute run yet.</pre>
+    </div>
   </div>
 </section>
 
@@ -221,6 +272,8 @@ input[type=range]{accent-color:var(--accent);width:180px}
       <div class="profile-field"><label for="profileAction">Download behavior</label><select id="profileAction"><option value="limit">Limit speed</option><option value="pause">Pause downloads</option></select></div>
       <div class="profile-field"><label for="profileLimit">Speed limit (KB/s)</label><input type="number" id="profileLimit" min="16" max="1000000" step="16" value="256"></div>
       <div class="profile-field"><label>Game priority</label><label class="profile-switch"><input type="checkbox" id="profileBoost"> Boost to Above Normal</label></div>
+      <div class="profile-field"><label for="profileOverlayLayout">Overlay layout</label><select id="profileOverlayLayout"><option value="">Use global</option><option value="compact">Compact</option><option value="expanded">Expanded</option></select></div>
+      <div class="profile-field"><label for="profileOverlayPosition">Overlay corner</label><select id="profileOverlayPosition"><option value="">Use global</option><option value="top-right">Top right</option><option value="top-left">Top left</option><option value="bottom-right">Bottom right</option><option value="bottom-left">Bottom left</option></select></div>
     </div>
     <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn sm" id="profileSave">Save game profile</button></div>
     <div id="profileList" class="profile-list"><span class="sub">No per-game profiles configured.</span></div>
@@ -304,6 +357,16 @@ input[type=range]{accent-color:var(--accent);width:180px}
         <span class="switch"><input type="checkbox" id="sStartup"><i></i></span></label>
       <label class="f"><div class="lbl"><b>In-game network overlay</b><span>Click-through stats · Ctrl+Shift+O · best in borderless mode</span></div>
         <span class="switch"><input type="checkbox" id="sOverlay"><i></i></span></label>
+      <label class="f"><div class="lbl"><b>Overlay layout</b><span>Compact shows a short status strip; Expanded shows network and sensor rows</span></div>
+        <select id="sOverlayLayout"><option value="expanded">Expanded</option><option value="compact">Compact</option></select></label>
+      <label class="f"><div class="lbl"><b>Overlay corner</b><span>Position on the game monitor</span></div>
+        <select id="sOverlayPosition"><option value="top-right">Top right</option><option value="top-left">Top left</option><option value="bottom-right">Bottom right</option><option value="bottom-left">Bottom left</option></select></label>
+      <label class="f"><div class="lbl"><b>Overlay opacity <span id="overlayOpacityLabel"></span></b><span>Adjust transparency</span></div>
+        <input type="range" id="sOverlayOpacity" min="40" max="100" step="1" style="width:150px"></label>
+      <label class="f"><div class="lbl"><b>Show network metrics</b><span>Download, upload, ping, jitter and loss</span></div>
+        <span class="switch"><input type="checkbox" id="sOverlayNetwork"><i></i></span></label>
+      <label class="f"><div class="lbl"><b>Show hardware metrics</b><span>FPS, frame time and available sensor readings</span></div>
+        <span class="switch"><input type="checkbox" id="sOverlayHardware"><i></i></span></label>
       <label class="f"><div class="lbl"><b>Ping target</b><span>Host or IP used for ping, jitter and loss</span></div>
         <input type="text" id="sPing" style="width:170px" spellcheck="false"></label>
       <label class="f"><div class="lbl"><b>Speed units</b><span>How bandwidth is displayed</span></div>
@@ -403,6 +466,7 @@ function render(){
   renderUpdate();
   fillSettings();
   renderPerformance();
+  renderNetworkDiagnostics();
   renderProfiles();
 }
 
@@ -468,6 +532,8 @@ function renderProfiles(){
     $("#profileAction").value=p?p.action:S.settings.gamingAction;
     $("#profileLimit").value=p?p.limitKBps:S.settings.gamingLimitKBps;
     $("#profileBoost").checked=p?p.boostPriority:S.settings.boostPriority;
+    $("#profileOverlayLayout").value=p?p.overlayLayout||"": "";
+    $("#profileOverlayPosition").value=p?p.overlayPosition||"": "";
   }
   const profileSig=JSON.stringify(profiles);
   if(profileListSig!==profileSig){
@@ -489,7 +555,9 @@ async function saveGameProfile(){
   profiles[exe]={
     action:$("#profileAction").value,
     limitKBps:limit,
-    boostPriority:$("#profileBoost").checked
+    boostPriority:$("#profileBoost").checked,
+    overlayLayout:$("#profileOverlayLayout").value,
+    overlayPosition:$("#profileOverlayPosition").value
   };
   await saveSettings({gameProfiles:profiles});
 }
@@ -527,6 +595,26 @@ async function endBackgroundProcess(pid,name){
     toast("End task requested for "+name);
     await loadSystemProcesses();
   }catch(e){toast(e.message||"Could not end process")}
+}
+
+
+function renderNetworkDiagnostics(){
+  const g=S.gateway||{};
+  const p=S.ping||{};
+  const fmtPing=s=>s&&s.have&&s.ok?s.last.toFixed(0)+" ms":s&&s.have?"Timeout":"—";
+  const fmtSummary=s=>s&&s.have?(s.avg.toFixed(0)+" ms avg · "+s.jitter.toFixed(1)+" ms jitter"):"Waiting for samples";
+  $("#gatewayTarget").textContent=g.target||"Unavailable";
+  $("#gatewayPing").textContent=fmtPing(g);
+  $("#gatewayPingSub").textContent=fmtSummary(g);
+  $("#gatewayStats").textContent=g.have?g.avg.toFixed(1)+" ms · "+g.jitter.toFixed(1)+" ms":"—";
+  $("#gatewayLoss").textContent=g.have?g.loss.toFixed(1)+"%":"—";
+  $("#internetTarget").textContent=p.target||"—";
+  $("#internetPing").textContent=fmtPing(p);
+  $("#internetPingSub").textContent=fmtSummary(p);
+  $("#internetStats").textContent=p.have?p.avg.toFixed(1)+" ms · "+p.jitter.toFixed(1)+" ms":"—";
+  $("#internetLoss").textContent=p.have?p.loss.toFixed(1)+"%":"—";
+  spark($("#cGateway"),g.hist||[],"#40c4ff",{min:50});
+  spark($("#cInternetPing"),p.hist||[],"#ffd54a",{min:50});
 }
 
 function renderUpdate(){
@@ -586,6 +674,12 @@ function fillSettings(){
   $("#limRow").style.display=s.gamingAction==="limit"?"flex":"none";
   $("#sRestore").value=s.restoreDelaySec;$("#sBoost").checked=s.boostPriority;$("#sStartup").checked=s.startWithWindows;
   $("#sOverlay").checked=!!s.overlayEnabled;
+  $("#sOverlayLayout").value=s.overlayLayout||"expanded";
+  $("#sOverlayPosition").value=s.overlayPosition||"top-right";
+  $("#sOverlayOpacity").value=s.overlayOpacity||88;
+  $("#overlayOpacityLabel").textContent=(s.overlayOpacity||88)+"%";
+  $("#sOverlayNetwork").checked=s.overlayShowNetwork!==false;
+  $("#sOverlayHardware").checked=s.overlayShowHardware!==false;
   $("#sPing").value=s.pingTarget;$("#sAutoUpd").checked=s.autoCheckUpdates;$("#sDir").value=s.downloadDir;$("#sUnits").value=units();
   $("#sHwinfoPath").value=s.hwinfoLogPath||"";
 }
@@ -600,10 +694,33 @@ setInterval(tick,1000);tick();
 
 // ---- events ----
 $("#modeSeg").addEventListener("click",async e=>{const m=e.target.dataset.mode;if(!m)return;await api("/api/mode",{mode:m});tick()});
+$("#dnsTest").onclick=async()=>{
+  const button=$("#dnsTest"),target=$("#dnsTarget").value.trim();
+  if(!target)return;
+  button.disabled=true;$("#dnsOutput").textContent="Testing configured DNS resolver…";
+  try{
+    const result=await api("/api/network/dns",{target});
+    $("#dnsMeta").textContent=result.error?"Lookup failed":"Resolved in "+result.elapsedMs+" ms using "+result.resolver;
+    $("#dnsOutput").textContent=result.error||result.addresses.join("\n")||"No addresses returned";
+  }catch(e){$("#dnsMeta").textContent="DNS test failed";$("#dnsOutput").textContent=e.message}
+  button.disabled=false;
+};
+$("#traceRun").onclick=async()=>{
+  const button=$("#traceRun"),target=$("#traceTarget").value.trim();
+  if(!target)return;
+  button.disabled=true;$("#traceOutput").textContent="Running traceroute (up to 12 hops)…";
+  try{
+    const result=await api("/api/network/traceroute",{target});
+    $("#traceMeta").textContent="Trace to "+result.target+" · "+(result.elapsedMs/1000).toFixed(1)+" s"+(result.error?" · "+result.error:"");
+    $("#traceOutput").textContent=result.output||result.error||"No traceroute output";
+  }catch(e){$("#traceMeta").textContent="Traceroute failed";$("#traceOutput").textContent=e.message}
+  button.disabled=false;
+};
 $("#tabs").addEventListener("click",e=>{const t=e.target.dataset.tab;if(!t)return;
   document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b===e.target));
   document.querySelectorAll(".pane").forEach(p=>p.classList.toggle("on",p.id==="pane-"+t));
   if(t==="games"){loadProcs();renderProfiles()}
+  if(t==="network")renderNetworkDiagnostics();
   if(t==="performance")loadSystemProcesses();
 });
 $("#quitBtn").onclick=async()=>{if(confirm("Quit NYOR completely? Network monitoring and game detection will stop.")){try{await api("/api/quit",{})}catch(e){}$("#lost").classList.add("show")}};
@@ -662,6 +779,11 @@ bind("#sRestore","change",()=>saveSettings({restoreDelaySec:+$("#sRestore").valu
 bind("#sBoost","change",()=>saveSettings({boostPriority:$("#sBoost").checked}));
 bind("#sStartup","change",()=>saveSettings({startWithWindows:$("#sStartup").checked}));
 bind("#sOverlay","change",()=>saveSettings({overlayEnabled:$("#sOverlay").checked}));
+bind("#sOverlayLayout","change",()=>saveSettings({overlayLayout:$("#sOverlayLayout").value}));
+bind("#sOverlayPosition","change",()=>saveSettings({overlayPosition:$("#sOverlayPosition").value}));
+bind("#sOverlayOpacity","change",()=>saveSettings({overlayOpacity:Number($("#sOverlayOpacity").value)}));
+bind("#sOverlayNetwork","change",()=>saveSettings({overlayShowNetwork:$("#sOverlayNetwork").checked}));
+bind("#sOverlayHardware","change",()=>saveSettings({overlayShowHardware:$("#sOverlayHardware").checked}));
 bind("#sPing","change",()=>saveSettings({pingTarget:$("#sPing").value}));
 bind("#sDir","change",()=>saveSettings({downloadDir:$("#sDir").value}));
 bind("#sUnits","change",()=>{localStorage.setItem("units",$("#sUnits").value);render()});
