@@ -38,6 +38,7 @@ type Settings struct {
 	DownloadDir         string `json:"downloadDir"`
 	HWiNFOLogPath    string   `json:"hwinfoLogPath"` // optional live sensor CSV selected from HWiNFO
 	AutoCheckUpdates bool     `json:"autoCheckUpdates"`
+	PerformanceAlerts PerformanceAlertSettings `json:"performanceAlerts"`
 }
 
 func defaultSettings(dataDir string) Settings {
@@ -62,6 +63,7 @@ func defaultSettings(dataDir string) Settings {
 		OverlayShowNetwork:  true,
 		OverlayShowHardware: true,
 		AutoCheckUpdates:    true,
+		PerformanceAlerts: PerformanceAlertSettings{Enabled: true, CPUPercent: 90, MemoryPercent: 90, CPUTempC: 90, GPUTempC: 85, FPSBelow: 45, PingMS: 150, PacketLossPercent: 3},
 		DownloadDir:      dl,
 	}
 }
@@ -166,6 +168,8 @@ func (s *Settings) sanitize(def Settings) {
 	if s.OverlayOpacity > 100 {
 		s.OverlayOpacity = 100
 	}
+
+	s.PerformanceAlerts.sanitize(def.PerformanceAlerts)
 
 	s.HWiNFOLogPath = strings.TrimSpace(s.HWiNFOLogPath)
 	if s.HWiNFOLogPath != "" {
