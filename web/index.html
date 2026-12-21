@@ -60,7 +60,7 @@ canvas{width:100%;height:62px;display:block;margin-top:10px}
 @media(max-width:900px){.c-rx,.c-tx{grid-column:span 12}.c-small{grid-column:span 12}}
 @media(min-width:901px) and (max-width:1100px){.c-small{grid-column:span 4}}
 
-.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px}
 .tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:10px 16px;color:var(--muted);cursor:pointer;font-weight:600;margin-bottom:-1px}
 .tabs button:hover{color:var(--text)}
 .tabs button.on{color:var(--text);border-color:var(--accent)}
@@ -217,7 +217,7 @@ input[type=range]{accent-color:var(--accent);width:180px}
     <h3>Per-game profiles</h3>
     <div class="sub" style="margin-bottom:12px">Override download behavior and process priority for a specific game. Profiles apply automatically when that executable is detected.</div>
     <div class="profile-editor">
-      <div class="profile-field"><label for="profileGame">Game executable</label><select id="profileGame"><option value="">Add a game in Custom games first</option></select></div>
+      <div class="profile-field"><label for="profileGame">Game executable</label><select id="profileGame"><option value="">Add or detect a game first</option></select></div>
       <div class="profile-field"><label for="profileAction">Download behavior</label><select id="profileAction"><option value="limit">Limit speed</option><option value="pause">Pause downloads</option></select></div>
       <div class="profile-field"><label for="profileLimit">Speed limit (KB/s)</label><input type="number" id="profileLimit" min="16" max="1000000" step="16" value="256"></div>
       <div class="profile-field"><label>Game priority</label><label class="profile-switch"><input type="checkbox" id="profileBoost"> Boost to Above Normal</label></div>
@@ -415,7 +415,7 @@ let profileOptionsSig="";
 let profileListSig="";
 function renderProfiles(){
   const select=$("#profileGame");
-  const names=[...new Set([...(S.games||[]),...(S.settings.customGames||[])])].sort();
+  const names=[...new Set([...(S.games||[]),...(S.settings.customGames||[]),...Object.keys(S.settings.gameProfiles||{})])].sort();
   const sig=names.join("|");
   if(select.dataset.sig!==sig){
     const before=select.value;
@@ -479,7 +479,7 @@ function drawSystemProcesses(){
     const action=p.canTerminate
       ?'<button class="btn danger sm" data-end-pid="'+p.pid+'" data-end-name="'+esc(p.name)+'">End task</button>'
       :'<span class="sub">Protected</span>';
-    return '<div class="proc-row"><div class="proc-name" title="'+esc(p.name)+'">'+esc(p.name)+' <span class="sub">#'+p.pid+'</span></div><div class="proc-meta">'+fmtBytes(p.memoryBytes)+'</div>'+action+'</div>';
+    return '<div class="proc-row"><div class="proc-name" title="'+esc(p.name)+'">'+esc(p.name)+' <span class="sub">#'+p.pid+'</span></div><div class="proc-meta">'+(p.memoryBytes?fmtBytes(p.memoryBytes):"—")+'</div>'+action+'</div>';
   }).join("");
   $("#processMeta").textContent=systemProcs.length+" processes shown · sorted by memory use · protected Windows and game processes are excluded from End Task";
 }
