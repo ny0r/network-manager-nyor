@@ -129,11 +129,11 @@ func TestRTSSDoesNotMatchAnotherPID(t *testing.T) {
 }
 
 func TestRTSSRejectsInvalidHeaderAndBounds(t *testing.T) {
-	header := make([]byte, rtssHeaderSize)
+	header := make([]byte, rtssHeaderSize+4)
 	writeLE32(header, 0, rtssSignature)
 	writeLE32(header, 4, 0x00020015)
 	writeLE32(header, 8, 1000)
-	writeLE32(header, 12, rtssHeaderSize)
+	writeLE32(header, 12, rtssHeaderSize+4)
 	writeLE32(header, 16, 2)
 	if _, err := decodeRTSSHeader(header); err == nil {
 		t.Fatal("expected invalid array bounds to be rejected")
@@ -147,7 +147,7 @@ func TestRTSSRejectsInvalidHeaderAndBounds(t *testing.T) {
 
 func TestRTSSFindMetricsUsesVersionedEntryArray(t *testing.T) {
 	const entrySize = rtssZeroPointOneLowOffset + 4
-	offset := rtssHeaderSize
+	offset := rtssHeaderSize + 4 // v2.14+ header includes dwBusy
 	data := make([]byte, offset+entrySize)
 	writeLE32(data, 0, rtssSignature)
 	writeLE32(data, 4, 0x00020015)
