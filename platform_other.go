@@ -7,11 +7,13 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"math/rand"
 	"net"
 	"os"
 	"strconv"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -98,5 +100,100 @@ func updateTray(tip string, gaming bool)        {}
 func showFatal(msg string)                      { fmt.Fprintln(os.Stderr, msg) }
 
 
-// Game overlay is only available in the shipped Windows build.
+// Game overlay and Windows security integration are only available in the shipped Windows build.
 func startGameOverlay(a *App) {}
+
+
+func readPlatformCounters() (platformCounters, error) {
+	f, err := os.Open("/proc/stat")
+	if err != nil {
+		return platformCounters{}, err
+	}
+	sc := bufio.NewScanner(f)
+	var idle, kernel, user uint64
+	if sc.Scan() {
+		fields := strings.Fields(sc.Text())
+		if len(fields) >= 5 && fields[0] == "cpu" {
+			parse := func(i int) uint64 {
+				v, _ := strconv.ParseUint(fields[i], 10, 64)
+				return v
+			}
+			user = parse(1) + parse(2)
+			kernel = parse(3) + parse(4) + parse(5) + parse(6) + parse(7) + parse(8)
+			idle = parse(4) + parse(5)
+		}
+	}
+	f.Close()
+	if kernel == 0 && user == 0 {
+		return platformCounters{}, errors.New("CPU counters unavailable")
+	}
+
+	memFile, err := os.Open("/proc/meminfo")
+	if err != nil {
+		return platformCounters{}, err
+	}
+	defer memFile.Close()
+	var total, available uint64
+	memScan := bufio.NewScanner(memFile)
+	for memScan.Scan() {
+		fields := strings.Fields(memScan.Text())
+		if len(fields) < 2 {
+			continue
+		}
+		value, _ := strconv.ParseUint(fields[1], 10, 64)
+		switch strings.TrimSuffix(fields[0], ":") {
+		case "MemTotal":
+			total = value * 1024
+		case "MemAvailable":
+			available = value * 1024
+		}
+	}
+	used := uint64(0)
+	if total >= available {
+		used = total - available
+	}
+	return platformCounters{
+		Idle: idle, Kernel: kernel, User: user,
+		MemoryUsed: used, MemoryTotal: total,
+	}, nil
+}
+
+func listProcessDetails() []processDetails {
+	procs := listProcesses()
+	out := make([]processDetails, 0, len(procs))
+	for _, p := range procs {
+		if p.PID <= 1 {
+			continue
+		}
+		out = append(out, processDetails{
+			PID: p.PID, Name: p.Name, MemoryBytes: processMemoryBytes(p.PID), CanTerminate: false,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].MemoryBytes > out[j].MemoryBytes })
+	return out
+}
+
+func processMemoryBytes(pid uint32) uint64 {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/statm", pid))
+	if err != nil {
+		return 0
+	}
+	fields := strings.Fields(string(b))
+	if len(fields) < 2 {
+		return 0
+	}
+	pages, err := strconv.ParseUint(fields[1], 10, 64)
+	if err != nil {
+		return 0
+	}
+	return pages * uint64(os.Getpagesize())
+}
+
+func terminateProcess(pid uint32, expectedName string) error {
+	return errors.New("ending background processes is only supported in the Windows build")
+}
+
+func readSecurityStatus() (securityStatus, error) {
+	return securityStatus{}, errors.New("Windows security checks are only available in the Windows build")
+}
+

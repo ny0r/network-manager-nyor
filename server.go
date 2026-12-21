@@ -56,6 +56,9 @@ func startServer(app *App) (*Server, error) {
 	mux.HandleFunc("/api/mode", s.api(http.MethodPost, s.handleMode))
 	mux.HandleFunc("/api/settings", s.api(http.MethodPost, s.handleSettings))
 	mux.HandleFunc("/api/processes", s.api(http.MethodGet, s.handleProcesses))
+	mux.HandleFunc("/api/system/processes", s.api(http.MethodGet, s.handleSystemProcesses))
+	mux.HandleFunc("/api/system/terminate", s.api(http.MethodPost, s.handleTerminateProcess))
+	mux.HandleFunc("/api/system/security/check", s.api(http.MethodPost, s.handleSecurityCheck))
 	mux.HandleFunc("/api/downloads/add", s.api(http.MethodPost, s.handleDLAdd))
 	mux.HandleFunc("/api/downloads/action", s.api(http.MethodPost, s.handleDLAction))
 	mux.HandleFunc("/api/update/check", s.api(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
@@ -179,6 +182,89 @@ func (s *Server) handleProcesses(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, names)
 }
 
+
+func (s *Server) handleSystemProcesses(w http.ResponseWriter, r *http.Request) {
+	s.app.mu.Lock()
+	gamePIDs := make(map[uint32]bool, len(s.app.gamePIDs))
+	for _, pid := range s.app.gamePIDs {
+		gamePIDs[pid] = true
+	}
+	customGames := make(map[string]bool, len(s.app.set.CustomGames))
+	for _, name := range s.app.set.CustomGames {
+		customGames[name] = true
+	}
+	s.app.mu.Unlock()
+
+	processes := listProcessDetails()
+	for i := range processes {
+		name := strings.ToLower(processes[i].Name)
+		if gamePIDs[processes[i].PID] || builtinGames[name] || customGames[name] {
+			processes[i].CanTerminate = false
+		}
+	}
+	writeJSON(w, 200, processes)
+}
+
+func (s *Server) handleTerminateProcess(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		PID  uint32 `json:"pid"`
+		Name string `json:"name"`
+	}
+	if json.NewDecoder(r.Body).Decode(&in) != nil || in.PID <= 4 || in.Name == "" {
+		writeJSON(w, 400, map[string]string{"error": "bad process request"})
+		return
+	}
+
+	name := strings.ToLower(strings.TrimSpace(in.Name))
+	if isProtectedProcess(name) || builtinGames[name] || name == "nyor.exe" || name == "nyor-network-manager.exe" {
+		writeJSON(w, 403, map[string]string{"error": "this process is protected"})
+		return
+	}
+
+	s.app.mu.Lock()
+	for _, pid := range s.app.gamePIDs {
+		if pid == in.PID {
+			s.app.mu.Unlock()
+			writeJSON(w, 409, map[string]string{"error": "NYOR will not end a detected game process"})
+			return
+		}
+	}
+	customGame := false
+	for _, game := range s.app.set.CustomGames {
+		if game == name {
+			customGame = true
+			break
+		}
+	}
+	s.app.mu.Unlock()
+	if customGame {
+		writeJSON(w, 403, map[string]string{"error": "this executable is registered as a game and is protected"})
+		return
+	}
+
+	found := false
+	for _, p := range listProcesses() {
+		if p.PID == in.PID {
+			found = strings.EqualFold(p.Name, name)
+			break
+		}
+	}
+	if !found {
+		writeJSON(w, 409, map[string]string{"error": "process changed or closed; refresh the list"})
+		return
+	}
+	if err := terminateProcess(in.PID, name); err != nil {
+		writeJSON(w, 403, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleSecurityCheck(w http.ResponseWriter, r *http.Request) {
+	go s.app.RefreshSecurity()
+	writeJSON(w, http.StatusAccepted, map[string]bool{"ok": true})
+}
+
 func (s *Server) handleDLAdd(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		URL string `json:"url"`
@@ -236,12 +322,16 @@ func (s *Server) handleQuit(w http.ResponseWriter, r *http.Request) {
 
 // Processes that are never games; hidden from the "pick a running app" list.
 var systemExe = map[string]bool{
-	"system": true, "svchost.exe": true, "csrss.exe": true, "wininit.exe": true, "winlogon.exe": true,
+	"system": true, "registry": true,
+	"svchost.exe": true, "csrss.exe": true, "wininit.exe": true, "winlogon.exe": true,
 	"services.exe": true, "lsass.exe": true, "smss.exe": true, "dwm.exe": true, "explorer.exe": true,
-	"conhost.exe": true, "fontdrvhost.exe": true, "registry": true, "taskhostw.exe": true,
-	"sihost.exe": true, "ctfmon.exe": true, "runtimebroker.exe": true, "searchhost.exe": true,
+	"conhost.exe": true, "fontdrvhost.exe": true, "taskhostw.exe": true, "sihost.exe": true,
+	"ctfmon.exe": true, "runtimebroker.exe": true, "searchhost.exe": true,
 	"startmenuexperiencehost.exe": true, "textinputhost.exe": true, "shellexperiencehost.exe": true,
 	"dllhost.exe": true, "audiodg.exe": true, "spoolsv.exe": true, "wudfhost.exe": true,
-	"msedgewebview2.exe": true, "securityhealthsystray.exe": true, "searchindexer.exe": true,
+	"msedgewebview2.exe": true, "securityhealthsystray.exe": true, "securityhealthservice.exe": true,
+	"searchindexer.exe": true, "msmpeng.exe": true, "mpdefendercoreservice.exe": true,
+	"mpcmdrun.exe": true, "trustedinstaller.exe": true, "tiworker.exe": true,
+	"wmiprvse.exe": true, "wmiapsrv.exe": true, "applicationframehost.exe": true,
 	"nyor.exe": true, "nyor-network-manager.exe": true,
 }

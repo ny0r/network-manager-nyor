@@ -20,6 +20,22 @@ jobs:
         with:
           go-version: "1.24.x"
           cache: false
+      - name: Set up Node for dashboard validation
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Check dashboard JavaScript syntax
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          html = Path("web/index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.S)
+          if len(scripts) != 1:
+              raise SystemExit(f"expected one inline dashboard script, found {len(scripts)}")
+          Path("/tmp/nyor-dashboard.js").write_text(scripts[0], encoding="utf-8")
+          PY
+          node --check /tmp/nyor-dashboard.js
       - name: Run Go tests
         run: go test ./...
       - name: Build Windows application
