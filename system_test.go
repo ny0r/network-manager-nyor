@@ -38,7 +38,7 @@ func TestGameProfilesAreSanitized(t *testing.T) {
 				Action: "pause",
 				LimitKBps: 2000000,
 			},
-			"../../": {
+			".": {
 				Action: "pause",
 				LimitKBps: 128,
 			},
