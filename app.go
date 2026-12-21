@@ -128,8 +128,10 @@ func (a *App) start() {
 
 func (a *App) Quit() {
 	a.quitOnce.Do(func() {
-		a.finishActiveGameSession(time.Now(), "stopped")
 		close(a.quit)
+		// Stop the recorder first, then finalize under the same app mutex so
+		// a tick already in flight cannot reopen a session after shutdown.
+		a.finishActiveGameSession(time.Now(), "stopped")
 	})
 }
 
