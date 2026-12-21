@@ -56,6 +56,9 @@ func startServer(app *App) (*Server, error) {
 	mux.HandleFunc("/api/mode", s.api(http.MethodPost, s.handleMode))
 	mux.HandleFunc("/api/settings", s.api(http.MethodPost, s.handleSettings))
 	mux.HandleFunc("/api/processes", s.api(http.MethodGet, s.handleProcesses))
+	mux.HandleFunc("/api/system/processes", s.api(http.MethodGet, s.handleSystemProcesses))
+	mux.HandleFunc("/api/system/terminate", s.api(http.MethodPost, s.handleTerminateProcess))
+	mux.HandleFunc("/api/system/security/check", s.api(http.MethodPost, s.handleSecurityCheck))
 	mux.HandleFunc("/api/downloads/add", s.api(http.MethodPost, s.handleDLAdd))
 	mux.HandleFunc("/api/downloads/action", s.api(http.MethodPost, s.handleDLAction))
 	mux.HandleFunc("/api/update/check", s.api(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
@@ -179,6 +182,60 @@ func (s *Server) handleProcesses(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, names)
 }
 
+
+func (s *Server) handleSystemProcesses(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, listProcessDetails())
+}
+
+func (s *Server) handleTerminateProcess(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		PID  uint32 `json:"pid"`
+		Name string `json:"name"`
+	}
+	if json.NewDecoder(r.Body).Decode(&in) != nil || in.PID <= 4 || in.Name == "" {
+		writeJSON(w, 400, map[string]string{"error": "bad process request"})
+		return
+	}
+
+	name := strings.ToLower(strings.TrimSpace(in.Name))
+	if isProtectedProcess(name) || name == "nyor.exe" || name == "nyor-network-manager.exe" {
+		writeJSON(w, 403, map[string]string{"error": "this process is protected"})
+		return
+	}
+
+	s.app.mu.Lock()
+	for _, pid := range s.app.gamePIDs {
+		if pid == in.PID {
+			s.app.mu.Unlock()
+			writeJSON(w, 409, map[string]string{"error": "NYOR will not end a detected game process"})
+			return
+		}
+	}
+	s.app.mu.Unlock()
+
+	found := false
+	for _, p := range listProcesses() {
+		if p.PID == in.PID {
+			found = strings.EqualFold(p.Name, name)
+			break
+		}
+	}
+	if !found {
+		writeJSON(w, 409, map[string]string{"error": "process changed or closed; refresh the list"})
+		return
+	}
+	if err := terminateProcess(in.PID, name); err != nil {
+		writeJSON(w, 403, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleSecurityCheck(w http.ResponseWriter, r *http.Request) {
+	go s.app.RefreshSecurity()
+	writeJSON(w, http.StatusAccepted, map[string]bool{"ok": true})
+}
+
 func (s *Server) handleDLAdd(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		URL string `json:"url"`
@@ -242,6 +299,10 @@ var systemExe = map[string]bool{
 	"sihost.exe": true, "ctfmon.exe": true, "runtimebroker.exe": true, "searchhost.exe": true,
 	"startmenuexperiencehost.exe": true, "textinputhost.exe": true, "shellexperiencehost.exe": true,
 	"dllhost.exe": true, "audiodg.exe": true, "spoolsv.exe": true, "wudfhost.exe": true,
-	"msedgewebview2.exe": true, "securityhealthsystray.exe": true, "searchindexer.exe": true,
+	"msedgewebview2.exe": true, "securityhealthsystray.exe": true, "securityhealthservice.exe": true,
+	"searchindexer.exe": true, "msmpeng.exe": true, "mpdefendercoreservice.exe": true,
+	"mpcmdrun.exe": true, "trustedinstaller.exe": true, "tiworker.exe": true,
+	"wmiPrvSE.exe": true, "wmiapsrv.exe": true, "runtimebroker.exe": true,
+	"applicationframehost.exe": true, "startmenuexperiencehost.exe": true,
 	"nyor.exe": true, "nyor-network-manager.exe": true,
 }
