@@ -42,7 +42,7 @@ type hwInfoMetrics struct {
 	Connected   bool    `json:"connected"`
 	UpdatedAt   int64   `json:"updatedAt"`
 	CPUTempC    float64 `json:"cpuTempC"`
-	GPUtempC    float64 `json:"gpuTempC"`
+	GPUTempC    float64 `json:"gpuTempC"`
 	GPUUsage    float64 `json:"gpuUsage"`
 	HaveCPUTemp bool    `json:"haveCpuTemp"`
 	HaveGPUTemp bool    `json:"haveGpuTemp"`
@@ -221,7 +221,7 @@ func parseHWiNFORow(headers, row []string, cols sensorColumn) hwInfoMetrics {
 		result.CPUtempC, result.HaveCPUTemp = value, true
 	}
 	if value, ok := parseSensorNumber(row, cols.gpuTemp, -10, 150); ok {
-		result.GPUtempC, result.HaveGPUTemp = value, true
+		result.GPUTempC, result.HaveGPUTemp = value, true
 	}
 	if value, ok := parseSensorNumber(row, cols.gpuUsage, 0, 100); ok {
 		result.GPUusage, result.HaveGPUUsage = value, true
@@ -315,6 +315,7 @@ func readHWiNFOCSV(path string, now time.Time) (hwInfoMetrics, error) {
 		age = 0
 	}
 	if age > hwInfoFreshWindow {
+		latest.Connected = false
 		latest.Status = fmt.Sprintf("CSV log is stale (last write %s ago)", age.Round(time.Second))
 		latest.UpdatedAt = info.ModTime().Unix()
 		return latest, errors.New("HWiNFO sensor log has not updated in the last 15 seconds")
