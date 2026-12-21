@@ -33,6 +33,7 @@ type App struct {
 
 	// game detection
 	gameNames    []string
+	gamePIDs     []uint32 // detected game process IDs, used to scope the overlay to the foreground game
 	lastGameSeen time.Time
 	boosted      map[uint32]uint32 // pid -> original priority class
 
@@ -81,6 +82,7 @@ func (a *App) start() {
 	go a.netLoop()
 	go a.pingLoop()
 	go a.updater.loop()
+	startGameOverlay(a)
 }
 
 func (a *App) Quit() { a.quitOnce.Do(func() { close(a.quit) }) }
@@ -219,8 +221,13 @@ func (a *App) scanOnce() {
 		names = append(names, n)
 	}
 	sort.Strings(names)
+	gamePIDs := make([]uint32, 0, len(pids))
+	for pid := range pids {
+		gamePIDs = append(gamePIDs, pid)
+	}
 	changed := fmt.Sprint(names) != fmt.Sprint(a.gameNames)
 	a.gameNames = names
+	a.gamePIDs = gamePIDs
 	if len(names) > 0 {
 		a.lastGameSeen = time.Now()
 	}
@@ -452,6 +459,59 @@ func (a *App) Snapshot() stateDTO {
 	d.Limit = a.throttle.Rate()
 	d.Downloads = a.dm.List()
 	d.Update = a.updater.Info()
+	return d
+}
+
+
+type overlayData struct {
+	Enabled  bool
+	Games    []string
+	GamePIDs []uint32
+	RxBps    float64
+	TxBps    float64
+	PingLast float64
+	PingOK   bool
+	PingHave bool
+	Jitter   float64
+	Loss     float64
+}
+
+// OverlaySnapshot returns only the small, lock-protected set of values needed
+// by the native overlay. It deliberately avoids download/updater snapshots.
+func (a *App) OverlaySnapshot() overlayData {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	d := overlayData{
+		Enabled:  a.set.OverlayEnabled,
+		Games:    append([]string(nil), a.gameNames...),
+		GamePIDs: append([]uint32(nil), a.gamePIDs...),
+		RxBps:    a.rxBps,
+		TxBps:    a.txBps,
+		PingLast: a.pingLast,
+		PingOK:   a.pingOK,
+		PingHave: len(a.pingSamples) > 0,
+	}
+
+	var valid []float64
+	lost := 0
+	for _, sample := range a.pingSamples {
+		if sample < 0 {
+			lost++
+		} else {
+			valid = append(valid, sample)
+		}
+	}
+	if n := len(a.pingSamples); n > 0 {
+		d.Loss = float64(lost) * 100 / float64(n)
+	}
+	if len(valid) > 1 {
+		total := 0.0
+		for i := 1; i < len(valid); i++ {
+			total += math.Abs(valid[i] - valid[i-1])
+		}
+		d.Jitter = total / float64(len(valid)-1)
+	}
 	return d
 }
 
