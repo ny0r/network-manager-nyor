@@ -9,13 +9,21 @@ import (
 	"sync"
 )
 
+// GameProfile overrides the global gaming behavior for one executable.
+type GameProfile struct {
+	Action      string `json:"action"`      // limit | pause
+	LimitKBps   int    `json:"limitKBps"`
+	BoostPriority bool `json:"boostPriority"`
+}
+
 // Settings are stored locally in settings.json next to the EXE (portable).
 type Settings struct {
 	Mode             string   `json:"mode"`             // auto | gaming | normal
 	GamingAction     string   `json:"gamingAction"`     // limit | pause
 	GamingLimitKBps  int      `json:"gamingLimitKBps"`  // download cap while gaming
 	RestoreDelaySec  int      `json:"restoreDelaySec"`  // wait after game closes before restoring speed
-	CustomGames      []string `json:"customGames"`      // extra exe names
+	CustomGames      []string               `json:"customGames"`      // extra exe names
+	GameProfiles     map[string]GameProfile `json:"gameProfiles"`     // per-game overrides
 	PingTarget       string   `json:"pingTarget"`       // host or IP
 	StartWithWindows bool     `json:"startWithWindows"` // mirrors the Run registry key
 	BoostPriority    bool     `json:"boostPriority"`    // raise game process priority while gaming
@@ -36,6 +44,7 @@ func defaultSettings(dataDir string) Settings {
 		GamingLimitKBps:  256,
 		RestoreDelaySec:  8,
 		CustomGames:      []string{},
+		GameProfiles:     map[string]GameProfile{},
 		PingTarget:       "1.1.1.1",
 		BoostPriority:    true,
 		OverlayEnabled:   true,
@@ -92,6 +101,26 @@ func (s *Settings) sanitize(def Settings) {
 	}
 	sort.Strings(games)
 	s.CustomGames = games
+
+	profiles := make(map[string]GameProfile)
+	for exe, profile := range s.GameProfiles {
+		n := normalizeExe(exe)
+		if n == "" || len(profiles) >= 100 {
+			continue
+		}
+		if profile.Action != "limit" && profile.Action != "pause" {
+			profile.Action = s.GamingAction
+		}
+		if profile.LimitKBps < 16 {
+			profile.LimitKBps = s.GamingLimitKBps
+		}
+		if profile.LimitKBps > 1000000 {
+			profile.LimitKBps = 1000000
+		}
+		profiles[n] = profile
+	}
+	s.GameProfiles = profiles
+
 	s.PingTarget = strings.TrimSpace(s.PingTarget)
 	if s.PingTarget == "" || len(s.PingTarget) > 253 || strings.ContainsAny(s.PingTarget, " /\\\"'") {
 		s.PingTarget = def.PingTarget
