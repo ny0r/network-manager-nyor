@@ -4,6 +4,8 @@ Portable Windows (64-bit) network manager for gamers. Single EXE, AMOLED-black i
 
 - Automatic game detection (60+ popular games) and custom games
 - Click-through in-game overlay with live download/upload, ping, jitter and packet loss (Ctrl+Shift+O toggles visibility)
+- Live CPU and RAM monitoring, read-only Windows Defender/firewall status, and a guarded background-app manager
+- Per-game profiles for NYOR download behavior and process priority
 - Auto / Gaming / Normal modes
 - Live bandwidth, ping, jitter and packet loss
 - Built-in download manager with pause/resume; speed limit or pause while gaming, restored automatically
@@ -33,5 +35,9 @@ Use Settings → Check now to check manually. Turn off **Automatic updates** to 
 A release missing either the EXE or its checksum is refused by the updater.
 
 The game overlay is a separate, click-through Windows window (no game injection or graphics hooks). It follows the foreground detected game and is most reliable in borderless-windowed mode; exclusive fullscreen can prevent third-party overlays from appearing. Press Ctrl+Shift+O to hide or show it while a game is active.
+
+The Performance & Health tab reads CPU load and physical memory directly from Windows, reports Defender and firewall state without changing security settings, and lists background applications by memory use. End Task is a user-confirmed action; Windows-critical processes, NYOR and detected games are protected. Defender/firewall status is shown as unknown if Windows cannot provide it.
+
+Per-game profiles can override NYOR's own download pause/limit and Above Normal process-priority behavior for selected game executables. FPS, GPU utilization and hardware temperatures are not read by the basic Windows counters; use a supported sensor tool such as RTSS or HWiNFO for those metrics.
 
 Speed limiting applies to NYOR's own downloads; it does not throttle other programs.
