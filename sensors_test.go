@@ -48,7 +48,7 @@ func TestHWiNFOCSVReadsLiveSensors(t *testing.T) {
 	if !result.Connected || !result.HaveCPUTemp || !result.HaveGPUTemp || !result.HaveGPUUsage {
 		t.Fatalf("expected all three live sensor values, got %+v", result)
 	}
-	if result.CPUTempC != 61.5 || result.GPUtempC != 66 || result.GPUUsage != 73.2 {
+	if result.CPUTempC != 61.5 || result.GPUTempC != 66 || result.GPUUsage != 73.2 {
 		t.Fatalf("unexpected values: %+v", result)
 	}
 	if result.Status != "Live · HWiNFO CSV" {
