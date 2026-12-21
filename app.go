@@ -945,6 +945,7 @@ func (a *App) recordGameSessionSample(now time.Time) {
 	lastIndex := len(a.gameSessions) - 1
 	lastIsActive := lastIndex >= 0 && a.gameSessions[lastIndex].Status == "active"
 	changed := false
+	transitioned := false
 
 	if lastIsActive && (game == "" || a.gameSessions[lastIndex].GameExe != game) {
 		session := &a.gameSessions[lastIndex]
@@ -952,6 +953,7 @@ func (a *App) recordGameSessionSample(now time.Time) {
 		session.EndedAt = now.Unix()
 		session.ActiveAlertKeys = nil
 		changed = true
+		transitioned = true
 		lastIsActive = false
 	}
 	if game != "" && !lastIsActive {
@@ -971,6 +973,7 @@ func (a *App) recordGameSessionSample(now time.Time) {
 		lastIndex = len(a.gameSessions) - 1
 		lastIsActive = true
 		changed = true
+		transitioned = true
 	}
 	if game != "" && lastIsActive {
 		sample := a.captureGameSessionSampleLocked(now)
@@ -978,7 +981,7 @@ func (a *App) recordGameSessionSample(now time.Time) {
 		changed = true
 	}
 
-	if changed && (now.Sub(a.sessionLastPersist) >= gameSessionSaveEvery || game == "" || a.sessionLastPersist.IsZero()) {
+	if changed && (transitioned || now.Sub(a.sessionLastPersist) >= gameSessionSaveEvery || a.sessionLastPersist.IsZero()) {
 		a.persistGameSessionsLocked(now)
 	}
 }
