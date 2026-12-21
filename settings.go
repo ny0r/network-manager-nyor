@@ -19,6 +19,7 @@ type Settings struct {
 	PingTarget       string   `json:"pingTarget"`       // host or IP
 	StartWithWindows bool     `json:"startWithWindows"` // mirrors the Run registry key
 	BoostPriority    bool     `json:"boostPriority"`    // raise game process priority while gaming
+	OverlayEnabled   bool     `json:"overlayEnabled"`   // show the click-through in-game network overlay
 	DownloadDir      string   `json:"downloadDir"`
 	AutoCheckUpdates bool     `json:"autoCheckUpdates"`
 }
@@ -37,6 +38,7 @@ func defaultSettings(dataDir string) Settings {
 		CustomGames:      []string{},
 		PingTarget:       "1.1.1.1",
 		BoostPriority:    true,
+		OverlayEnabled:   true,
 		AutoCheckUpdates: true,
 		DownloadDir:      dl,
 	}
