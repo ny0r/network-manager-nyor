@@ -168,3 +168,32 @@ func TestRTSSFindMetricsUsesVersionedEntryArray(t *testing.T) {
 		t.Fatalf("unexpected RTSS metrics: %+v", got)
 	}
 }
+
+
+func TestSettingsSanitizesHWiNFOCSVPath(t *testing.T) {
+	def := defaultSettings(t.TempDir())
+	valid := filepath.Join(t.TempDir(), "sensors.csv")
+	s := Settings{
+		Mode: "auto",
+		GamingAction: "limit",
+		GamingLimitKBps: 256,
+		HWiNFOLogPath: valid,
+		DownloadDir: def.DownloadDir,
+	}
+	s.sanitize(def)
+	if s.HWiNFOLogPath != valid {
+		t.Fatalf("valid absolute CSV path was changed: %q", s.HWiNFOLogPath)
+	}
+
+	s.HWiNFOLogPath = "relative\\sensors.csv"
+	s.sanitize(def)
+	if s.HWiNFOLogPath != def.HWiNFOLogPath {
+		t.Fatalf("relative CSV path was not reset to default: %q", s.HWiNFOLogPath)
+	}
+
+	s.HWiNFOLogPath = filepath.Join(t.TempDir(), "sensors.txt")
+	s.sanitize(def)
+	if s.HWiNFOLogPath != def.HWiNFOLogPath {
+		t.Fatalf("non-CSV path was not reset to default: %q", s.HWiNFOLogPath)
+	}
+}
