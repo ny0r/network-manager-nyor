@@ -101,3 +101,56 @@ func TestProtectedProcessNames(t *testing.T) {
 		}
 	}
 }
+
+
+func TestOverlaySettingsAreSanitized(t *testing.T) {
+	def := defaultSettings(t.TempDir())
+	s := Settings{
+		Mode: "auto",
+		GamingAction: "limit",
+		GamingLimitKBps: 256,
+		OverlayPosition: "center",
+		OverlayLayout: "wide",
+		OverlayOpacity: 140,
+		OverlayShowNetwork: false,
+		OverlayShowHardware: false,
+		GameProfiles: map[string]GameProfile{
+			"dota2.exe": {
+				Action: "limit",
+				LimitKBps: 512,
+				OverlayLayout: "compact",
+				OverlayPosition: "invalid",
+			},
+		},
+	}
+	s.sanitize(def)
+	if s.OverlayPosition != def.OverlayPosition {
+		t.Fatalf("invalid global position=%q, want %q", s.OverlayPosition, def.OverlayPosition)
+	}
+	if s.OverlayLayout != def.OverlayLayout {
+		t.Fatalf("invalid global layout=%q, want %q", s.OverlayLayout, def.OverlayLayout)
+	}
+	if s.OverlayOpacity != 100 {
+		t.Fatalf("opacity=%d, want 100", s.OverlayOpacity)
+	}
+	if s.OverlayShowNetwork || s.OverlayShowHardware {
+		t.Fatal("explicitly disabled metrics should remain disabled")
+	}
+	profile := s.GameProfiles["dota2.exe"]
+	if profile.OverlayLayout != "compact" {
+		t.Fatalf("profile layout=%q, want compact", profile.OverlayLayout)
+	}
+	if profile.OverlayPosition != "" {
+		t.Fatalf("invalid profile position should inherit global position, got %q", profile.OverlayPosition)
+	}
+}
+
+func TestOverlayOpacityLowerBound(t *testing.T) {
+	def := defaultSettings(t.TempDir())
+	s := def
+	s.OverlayOpacity = 0
+	s.sanitize(def)
+	if s.OverlayOpacity != 40 {
+		t.Fatalf("opacity=%d, want 40", s.OverlayOpacity)
+	}
+}
