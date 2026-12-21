@@ -35,6 +35,8 @@ type App struct {
 	system            systemStats
 	security          securityStatus
 	hardware          hardwareMetrics
+	performanceAlerts []PerformanceAlert
+	performanceAlertTrackers map[string]alertTracker
 	securityRefreshMu sync.Mutex
 
 	// game detection
@@ -76,6 +78,7 @@ func newApp(dataDir, exePath string) *App {
 		txHist:   make([]float64, histLen),
 		pingHist:    make([]float64, histLen),
 		gatewayHist: make([]float64, histLen),
+		performanceAlertTrackers: map[string]alertTracker{},
 	}
 	for i := range a.pingHist {
 		a.pingHist[i] = -2 // "no data yet" marker for the chart
@@ -100,6 +103,7 @@ func (a *App) start() {
 	go a.systemLoop()
 	go a.securityLoop()
 	go a.sensorLoop()
+	go a.performanceAlertLoop()
 	startGameOverlay(a)
 }
 
@@ -643,6 +647,7 @@ type stateDTO struct {
 	System         systemStats    `json:"system"`
 	Security       securityStatus  `json:"security"`
 	Hardware       hardwareMetrics `json:"hardware"`
+	PerformanceAlerts []PerformanceAlert `json:"performanceAlerts"`
 	RxBps     float64     `json:"rxBps"`
 	TxBps     float64     `json:"txBps"`
 	RxTotal   uint64      `json:"rxTotal"`
@@ -684,6 +689,7 @@ func (a *App) Snapshot() stateDTO {
 		System:    a.system,
 		Security:  a.security,
 		Hardware:  a.hardware,
+		PerformanceAlerts: append([]PerformanceAlert(nil), a.performanceAlerts...),
 	}
 	if profileName, _, ok := a.activeGameProfileLocked(); ok {
 		d.ActiveProfile = profileName
