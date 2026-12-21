@@ -340,8 +340,10 @@ func paintGameOverlay(hwnd uintptr) {
 	labelFont := createOverlayFont(12, 600)
 	mainFont := createOverlayFont(21, 700)
 	valueFont := createOverlayFont(22, 700)
+	stockLabelFont := false
 	if labelFont == 0 {
 		labelFont, _, _ = pOverlayGetStockObject.Call(17) // DEFAULT_GUI_FONT
+		stockLabelFont = true
 	}
 	if mainFont == 0 {
 		mainFont = labelFont
@@ -350,11 +352,13 @@ func paintGameOverlay(hwnd uintptr) {
 		valueFont = mainFont
 	}
 	defer func() {
-		pOverlayDeleteObject.Call(valueFont)
-		if mainFont != valueFont && mainFont != labelFont {
+		if valueFont != 0 && valueFont != mainFont && valueFont != labelFont {
+			pOverlayDeleteObject.Call(valueFont)
+		}
+		if mainFont != 0 && mainFont != labelFont {
 			pOverlayDeleteObject.Call(mainFont)
 		}
-		if labelFont != 0 {
+		if labelFont != 0 && !stockLabelFont {
 			pOverlayDeleteObject.Call(labelFont)
 		}
 	}()
