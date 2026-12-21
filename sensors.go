@@ -372,6 +372,17 @@ func decodeRTSSHeader(data []byte) (rtssSharedHeader, error) {
 	if version < 0x00020000 {
 		return rtssSharedHeader{}, errors.New("RTSS shared-memory version 2.0 or later is required")
 	}
+	// RTSS v2.14 adds dwBusy immediately after the v2.0 header. Do not
+	// decode an app entry while RTSS is in the middle of a shared-memory write.
+	if version >= 0x0002000E {
+		busy, ok := readLE32(data, rtssHeaderSize)
+		if !ok {
+			return rtssSharedHeader{}, errors.New("RTSS v2.14+ busy flag is missing")
+		}
+		if busy&1 != 0 {
+			return rtssSharedHeader{}, errors.New("RTSS shared memory is being updated")
+		}
+	}
 	entrySize, _ := readLE32(data, 8)
 	arrayOffset, _ := readLE32(data, 12)
 	arrayCount, _ := readLE32(data, 16)
