@@ -963,6 +963,11 @@ func (a *App) gameSessionLoop() {
 func (a *App) recordGameSessionSample(now time.Time) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	select {
+	case <-a.quit:
+		return
+	default:
+	}
 
 	game := a.activeSessionGameLocked()
 	lastIndex := len(a.gameSessions) - 1
