@@ -85,8 +85,6 @@ func main() {
 	log.Printf("%s %s starting", appName, version)
 
 	exe, _ := os.Executable()
-	_ = os.Remove(exe + ".old") // leftover from a previous update
-	_ = os.Remove(exe + ".new")
 	app := newApp(dataDir, exe)
 
 	srv, err := startServer(app)
@@ -124,6 +122,10 @@ func main() {
 	app.mu.Lock()
 	app.applyThrottleLocked()
 	app.mu.Unlock()
+
+	if err := cleanupUpdateArtifacts(exe, *restarted); err != nil {
+		log.Println("update cleanup:", err)
+	}
 
 	if !*minimized && !*noUI {
 		go openWin(false)
