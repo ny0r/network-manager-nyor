@@ -293,16 +293,16 @@ func (s *Server) handleQuit(w http.ResponseWriter, r *http.Request) {
 
 // Processes that are never games; hidden from the "pick a running app" list.
 var systemExe = map[string]bool{
-	"system": true, "svchost.exe": true, "csrss.exe": true, "wininit.exe": true, "winlogon.exe": true,
+	"system": true, "registry": true,
+	"svchost.exe": true, "csrss.exe": true, "wininit.exe": true, "winlogon.exe": true,
 	"services.exe": true, "lsass.exe": true, "smss.exe": true, "dwm.exe": true, "explorer.exe": true,
-	"conhost.exe": true, "fontdrvhost.exe": true, "registry": true, "taskhostw.exe": true,
-	"sihost.exe": true, "ctfmon.exe": true, "runtimebroker.exe": true, "searchhost.exe": true,
+	"conhost.exe": true, "fontdrvhost.exe": true, "taskhostw.exe": true, "sihost.exe": true,
+	"ctfmon.exe": true, "runtimebroker.exe": true, "searchhost.exe": true,
 	"startmenuexperiencehost.exe": true, "textinputhost.exe": true, "shellexperiencehost.exe": true,
 	"dllhost.exe": true, "audiodg.exe": true, "spoolsv.exe": true, "wudfhost.exe": true,
 	"msedgewebview2.exe": true, "securityhealthsystray.exe": true, "securityhealthservice.exe": true,
 	"searchindexer.exe": true, "msmpeng.exe": true, "mpdefendercoreservice.exe": true,
 	"mpcmdrun.exe": true, "trustedinstaller.exe": true, "tiworker.exe": true,
-	"wmiPrvSE.exe": true, "wmiapsrv.exe": true, "runtimebroker.exe": true,
-	"applicationframehost.exe": true, "startmenuexperiencehost.exe": true,
+	"wmiprvse.exe": true, "wmiapsrv.exe": true, "applicationframehost.exe": true,
 	"nyor.exe": true, "nyor-network-manager.exe": true,
 }
