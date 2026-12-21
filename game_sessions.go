@@ -122,6 +122,7 @@ type GameSession struct {
 	EndedAt         int64               `json:"endedAt,omitempty"`
 	LastSampleAt    int64               `json:"lastSampleAt"`
 	SampleCount     int                 `json:"sampleCount"`
+	AlertCount      int                 `json:"alertCount"`
 	Metrics         GameSessionMetrics  `json:"metrics"`
 	Samples         []GameSessionSample `json:"samples"`
 	Alerts          []GameSessionAlert  `json:"alerts,omitempty"`
@@ -171,6 +172,7 @@ func appendGameSessionSample(session *GameSession, sample GameSessionSample, act
 		if alert.Key == "" || containsString(session.ActiveAlertKeys, alert.Key) {
 			continue
 		}
+		session.AlertCount++
 		if len(session.Alerts) < maxGameSessionAlerts {
 			session.Alerts = append(session.Alerts, GameSessionAlert{
 				At: sample.At, Key: alert.Key, Message: alert.Message,
@@ -348,6 +350,8 @@ func sanitizeGameSessionHistory(sessions []GameSession) []GameSession {
 			session.SampleCount = 10_000_000
 		}
 		session.ActiveAlertKeys = sanitizeAlertKeys(session.ActiveAlertKeys)
+		if session.AlertCount < len(session.Alerts) { session.AlertCount = len(session.Alerts) }
+		if session.AlertCount > 10_000_000 { session.AlertCount = 10_000_000 }
 		if len(session.Alerts) > maxGameSessionAlerts {
 			session.Alerts = session.Alerts[len(session.Alerts)-maxGameSessionAlerts:]
 		}
@@ -470,4 +474,24 @@ func gameSessionDuration(session GameSession, now time.Time) time.Duration {
 		return 0
 	}
 	return time.Duration(end-session.StartedAt) * time.Second
+}
+
+
+// cloneGameSessionSummaries returns only lightweight metadata for the dashboard's
+// frequent state poll. Full samples and alert messages are fetched on demand.
+func cloneGameSessionSummaries(sessions []GameSession) []GameSession {
+	out := make([]GameSession, len(sessions))
+	for i := range sessions {
+		out[i] = sessions[i]
+		out[i].Samples = nil
+		out[i].ActiveAlertKeys = nil
+		out[i].AlertCount = maxInt(out[i].AlertCount, len(sessions[i].Alerts))
+		out[i].Alerts = nil
+	}
+	return out
+}
+
+func maxInt(a, b int) int {
+	if a > b { return a }
+	return b
 }
