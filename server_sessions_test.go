@@ -81,4 +81,30 @@ func TestGameSessionCSVExportLeavesUnavailableSensorsBlank(t *testing.T) {
 	if row[header["internet_ping_ms"]] != "36.00" {
 		t.Fatalf("valid ping sample missing from export: %v", row)
 	}
+	if row[header["download_bytes_per_second"]] != "" || row[header["upload_bytes_per_second"]] != "" {
+		t.Fatalf("bandwidth without a valid counter interval must remain blank: %v", row)
+	}
+}
+
+func TestGameSessionCSVExportKeepsEmptySessionRowsAligned(t *testing.T) {
+	app := &App{
+		gameSessions: []GameSession{{
+			ID: "empty-session", GameExe: "dnplayer.exe", Status: "interrupted",
+			StartedAt: 100, EndedAt: 100,
+		}},
+	}
+	server := &Server{app: app}
+	req := httptest.NewRequest(http.MethodGet, "/api/sessions/export", nil)
+	rec := httptest.NewRecorder()
+	server.handleGameSessionsExport(rec, req)
+	records, err := csv.NewReader(strings.NewReader(rec.Body.String())).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 2 || len(records[0]) != len(records[1]) {
+		t.Fatalf("empty-session row should match header width: records=%v", records)
+	}
+	if records[1][0] != "empty-session" || records[1][1] != "dnplayer.exe" {
+		t.Fatalf("empty session metadata missing: %v", records[1])
+	}
 }
