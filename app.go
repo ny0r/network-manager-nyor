@@ -886,7 +886,7 @@ func (a *App) captureGameSessionSampleLocked(now time.Time) GameSessionSample {
 		sample.PingMS, sample.HavePing = ping.Avg, true
 		sample.PacketLossPercent, sample.HavePacketLoss = ping.Loss, true
 		if len(a.pingSamples) > 1 {
-			sample.PingJitterMS = ping.JitterMS
+			sample.PingJitterMS, sample.HavePingJitter = ping.Jitter, len(a.pingSamples) > 1
 		}
 	}
 	gateway := calculatePingStats(a.gatewayLast, a.gatewayOK, a.gatewayHist, a.gatewaySamples, a.gatewayTarget)
