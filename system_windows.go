@@ -92,7 +92,7 @@ func readPlatformCounters() (platformCounters, error) {
 }
 
 func processMemoryBytes(pid uint32) uint64 {
-	h, err := syscall.OpenProcess(procQueryLimited, false, pid)
+	h, err := syscall.OpenProcess(0x0400|0x0010, false, pid) // PROCESS_QUERY_INFORMATION | PROCESS_VM_READ
 	if err != nil {
 		return 0
 	}
