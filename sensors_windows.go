@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"syscall"
 	"time"
+	"unicode/utf16"
 	"unsafe"
+	"strings"
 )
 
 const (
@@ -130,7 +132,7 @@ func readRTSSFrameMetrics(pid uint32, now time.Time) frameMetrics {
 // browseHWiNFOLog opens a standard Windows file picker. It does not start,
 // stop, or modify HWiNFO logging.
 func browseHWiNFOLog() (string, error) {
-	filter, _ := syscall.UTF16FromString("HWiNFO sensor logs (*.csv)\x00*.csv\x00All files (*.*)\x00*.*\x00")
+	filter := utf16.Encode([]rune("HWiNFO sensor logs (*.csv)\x00*.csv\x00All files (*.*)\x00*.*\x00\x00"))
 	title := syscall.StringToUTF16Ptr("Select HWiNFO sensor CSV log")
 	fileBuffer := make([]uint16, 32768)
 
@@ -151,15 +153,13 @@ func browseHWiNFOLog() (string, error) {
 		return "", fmt.Errorf("Windows file picker failed (code %d)", code)
 	}
 	path := syscall.UTF16ToString(fileBuffer)
-	if path == "" || !filepath.IsAbs(path) || !filepath.Ext(pathIsCSV(path)) {
+	if path == "" || !filepath.IsAbs(path) || !strings.EqualFold(filepath.Ext(path), ".csv") {
 		return "", errors.New("selected file is not a supported HWiNFO CSV log")
 	}
 	return filepath.Clean(path), nil
 }
 
-func pathIsCSV(path string) string {
-	if filepath.Ext(path) != ".csv" && filepath.Ext(path) != ".CSV" {
-		return ""
-	}
-	return path
+
+func pathIsCSV(path string) bool {
+	return strings.EqualFold(filepath.Ext(path), ".csv")
 }
