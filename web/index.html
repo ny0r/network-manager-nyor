@@ -117,6 +117,20 @@ input:focus,select:focus{border-color:var(--accent)}
 .proc-row .proc-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .proc-row .proc-meta{font-size:11px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
 .proc-row button{padding:5px 9px}
+.session-history-list{display:grid;gap:7px;margin-top:12px;max-height:360px;overflow:auto}
+.session-select{display:block;width:100%;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);color:var(--text);cursor:pointer}
+.session-select:hover,.session-select.selected{border-color:var(--accent);background:var(--accent-dim)}
+.session-select-main{display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:600}
+.session-select-meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:5px;color:var(--muted);font-size:11px}
+.session-status{font-size:10px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted)}
+.session-detail{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.session-samples{overflow:auto;max-height:360px;margin-top:10px;border:1px solid var(--line);border-radius:9px}
+.session-samples table{border-collapse:collapse;width:100%;font-size:11px;white-space:nowrap}
+.session-samples th,.session-samples td{padding:7px 9px;text-align:right;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.session-samples th:first-child,.session-samples td:first-child{text-align:left}
+.session-samples th{position:sticky;top:0;background:var(--panel2);color:var(--muted)}
+.session-alert{padding:8px 10px;border-bottom:1px solid var(--line);font-size:12px}
+.session-alert:last-child{border-bottom:0}
 .profile-editor{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;align-items:end}
 .network-output{white-space:pre-wrap;overflow:auto;max-height:280px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px;font:12px/1.55 ui-monospace,Consolas,monospace;color:var(--text)}
 .diag-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
@@ -355,6 +369,15 @@ input[type=range]{accent-color:var(--accent);width:180px}
     <div class="proc-list" id="systemProcessList"><div class="empty">Open this tab and refresh to load running apps.</div></div>
     <div class="sub" id="processMeta" style="margin-top:10px"></div>
   </div>
+  <div class="card" style="margin-top:14px">
+    <div class="row" style="align-items:center;justify-content:space-between;gap:12px">
+      <h3 style="margin:0">Game session history <span class="sub" id="gameSessionCount">0 sessions</span></h3>
+      <button class="btn ghost sm" id="gameSessionExport">Export CSV</button>
+    </div>
+    <div class="sub" style="margin-top:7px">Sessions are grouped by detected foreground game executable. Samples are recorded every 5 seconds. NYOR keeps up to 30 sessions and the latest 360 samples per session; averages and min/max include the full recorded session.</div>
+    <div id="gameSessionList" class="session-history-list"><div class="empty">No game sessions recorded yet. Start a supported game to begin collecting session metrics.</div></div>
+    <div id="gameSessionDetails" class="session-detail"><div class="sub">Select a session to inspect its readings over time.</div></div>
+  </div>
 </section>
 
 <section class="pane" id="pane-settings">
@@ -490,6 +513,139 @@ function render(){
 }
 
 
+let selectedGameSessionId="";
+let selectedGameSessionDetail=null;
+let selectedGameSessionDetailKey="";
+let selectedGameSessionDetailRenderKey="";
+let gameSessionListSignature="";
+function sessionDurationText(session){
+  const end=session.endedAt||Math.floor(Date.now()/1000);
+  const seconds=Math.max(0,end-(session.startedAt||end));
+  if(seconds<60)return seconds+"s";
+  if(seconds<3600)return Math.floor(seconds/60)+"m "+(seconds%60)+"s";
+  return Math.floor(seconds/3600)+"h "+Math.floor((seconds%3600)/60)+"m";
+}
+function sessionMetricText(metric,unit,digits=0){
+  if(!metric||!metric.count)return "—";
+  return metric.average.toFixed(digits)+unit+" avg · "+metric.minimum.toFixed(digits)+"–"+metric.maximum.toFixed(digits)+unit;
+}
+function sessionLoadDetail(session){
+  const key=session.id+":"+Math.floor((session.lastSampleAt||0)/30)+":"+session.status+":"+(session.endedAt||0);
+  if(selectedGameSessionDetailKey===key)return;
+  selectedGameSessionDetailKey=key;
+  api("/api/sessions/detail?id="+encodeURIComponent(session.id)).then(detail=>{
+    if(selectedGameSessionId!==session.id)return;
+    selectedGameSessionDetail=detail;
+    renderGameSessionDetails();
+  }).catch(error=>{
+    if(selectedGameSessionId===session.id){
+      $("#gameSessionDetails").innerHTML='<div class="sub">Could not load this session: '+esc(error.message)+'</div>';
+    }
+  });
+}
+function renderGameSessionDetails(){
+  const host=$("#gameSessionDetails");
+  const session=selectedGameSessionDetail;
+  if(!session||session.id!==selectedGameSessionId){
+    const loadingKey="loading:"+selectedGameSessionId;
+    if(selectedGameSessionDetailRenderKey!==loadingKey){
+      selectedGameSessionDetailRenderKey=loadingKey;
+      host.innerHTML='<div class="sub">Loading selected session details…</div>';
+    }
+    return;
+  }
+  const renderKey=session.id+":"+session.lastSampleAt+":"+session.status+":"+(session.endedAt||0);
+  if(selectedGameSessionDetailRenderKey===renderKey)return;
+  selectedGameSessionDetailRenderKey=renderKey;
+  const m=session.metrics||{};
+  const metricCards=[
+    ["CPU",m.cpuPercent,"%"],["RAM",m.memoryPercent,"%"],
+    ["FPS",m.fps,""],["Frame time",m.frameTimeMs," ms"],
+    ["1% low",m.onePercentLow,""],["0.1% low",m.zeroPointOneLow,""],
+    ["Internet ping",m.pingMs," ms"],["Jitter",m.pingJitterMs," ms"],
+    ["Packet loss",m.packetLossPercent,"%"],["Gateway ping",m.gatewayPingMs," ms"],
+    ["Gateway loss",m.gatewayPacketLossPercent,"%"],["CPU temperature",m.cpuTempC,"°C"],
+    ["GPU temperature",m.gpuTempC,"°C"],["GPU load",m.gpuLoadPercent,"%"],
+    ["Download",m.downloadBps," B/s"],["Upload",m.uploadBps," B/s"]
+  ];
+  const metricHTML=metricCards.map(([label,value,unit])=>
+    '<div class="metric-card"><div class="metric-label">'+label+'</div><div class="sub" style="margin-top:7px;font-size:12px">'+sessionMetricText(value,unit,unit===" ms"||unit==="°C"?1:0)+'</div></div>'
+  ).join("");
+  const samples=(session.samples||[]);
+  const fmt=(v,valid,digits=0)=>valid&&Number.isFinite(v)?v.toFixed(digits):"—";
+  const when=ts=>ts?new Date(ts*1000).toLocaleTimeString():"—";
+  const rows=samples.slice().reverse().map(p=>
+    '<tr><td>'+when(p.at)+'</td>'+
+    '<td>'+fmt(p.cpuPercent,p.haveCpu)+'</td>'+
+    '<td>'+fmt(p.memoryPercent,p.haveMemory)+'</td>'+
+    '<td>'+fmt(p.fps,p.haveFps)+'</td>'+
+    '<td>'+fmt(p.frameTimeMs,p.haveFrameTime,2)+'</td>'+
+    '<td>'+fmt(p.pingMs,p.havePing,1)+'</td>'+
+    '<td>'+fmt(p.pingJitterMs,p.havePingJitter,1)+'</td>'+
+    '<td>'+fmt(p.packetLossPercent,p.havePacketLoss,1)+'</td>'+
+    '<td>'+fmt(p.gatewayPingMs,p.haveGatewayPing,1)+'</td>'+
+    '<td>'+fmt(p.gatewayPacketLossPercent,p.haveGatewayPacketLoss,1)+'</td>'+
+    '<td>'+fmt(p.cpuTempC,p.haveCpuTemp,1)+'</td>'+
+    '<td>'+fmt(p.gpuTempC,p.haveGpuTemp,1)+'</td>'+
+    '<td>'+fmt(p.gpuLoadPercent,p.haveGpuLoad)+'</td>'+
+    '<td>'+fmt(p.downloadBps,p.haveBandwidth,0)+'</td>'+
+    '<td>'+fmt(p.uploadBps,p.haveBandwidth,0)+'</td>'+
+    '<td>'+esc((p.activeAlerts||[]).join(", ")||"—")+'</td></tr>'
+  ).join("");
+  const alerts=(session.alerts||[]).slice().reverse();
+  host.innerHTML=
+    '<div class="row" style="align-items:center;justify-content:space-between;gap:10px"><b>'+esc(session.gameExe)+'</b><span class="session-status">'+esc(session.status)+' · '+sessionDurationText(session)+'</span></div>'+
+    '<div class="sub" style="margin-top:5px">Started '+when(session.startedAt)+' · '+(session.endedAt?"Ended "+when(session.endedAt):"Last sample "+when(session.lastSampleAt))+' · '+(session.sampleCount||samples.length)+' total samples; showing '+samples.length+' retained samples.</div>'+
+    '<div class="metric-grid" style="margin-top:12px">'+metricHTML+'</div>'+
+    '<h3 style="margin-top:16px">Alert events <span class="sub">'+(session.alertCount||alerts.length)+'</span></h3>'+
+    (alerts.length?'<div class="sub" style="margin-bottom:7px">Showing '+alerts.length+' retained event details</div>'+alerts.map(a=>'<div class="session-alert"><b>'+esc(a.key)+'</b> · '+when(a.at)+'<div class="sub">'+esc(a.message)+'</div></div>').join(""):'<div class="sub">No performance alerts were recorded in this session.</div>')+
+    '<h3 style="margin-top:16px">Timeline <span class="sub">Newest readings first</span></h3>'+
+    '<div class="session-samples"><table><thead><tr><th>Time</th><th>CPU %</th><th>RAM %</th><th>FPS</th><th>Frame ms</th><th>Ping ms</th><th>Jitter ms</th><th>Loss %</th><th>Gateway ms</th><th>Gateway loss %</th><th>CPU °C</th><th>GPU °C</th><th>GPU %</th><th>Down B/s</th><th>Up B/s</th><th>Active alerts</th></tr></thead><tbody>'+
+    (rows||'<tr><td colspan="16">No samples available.</td></tr>')+
+    '</tbody></table></div>';
+}
+function renderGameSessions(){
+  const sessions=S.gameSessions||[];
+  $("#gameSessionCount").textContent=sessions.length+" session"+(sessions.length===1?"":"s");
+  const list=$("#gameSessionList");
+  if(!sessions.length){
+    if(gameSessionListSignature!=="empty"){
+      gameSessionListSignature="empty";
+      list.innerHTML='<div class="empty">No game sessions recorded yet. Start a supported game to begin collecting session metrics.</div>';
+      selectedGameSessionId="";selectedGameSessionDetail=null;selectedGameSessionDetailKey="";selectedGameSessionDetailRenderKey="";
+      $("#gameSessionDetails").innerHTML='<div class="sub">Session metrics are stored locally in NYOR-Data/game-sessions.json.</div>';
+    }
+    return;
+  }
+  if(!sessions.some(s=>s.id===selectedGameSessionId)){
+    selectedGameSessionId=sessions[sessions.length-1].id;
+    selectedGameSessionDetail=null;
+    selectedGameSessionDetailKey="";
+    selectedGameSessionDetailRenderKey="";
+  }
+  const listSignature=JSON.stringify([selectedGameSessionId,sessions.map(s=>[
+    s.id,s.status,s.startedAt,s.endedAt,s.lastSampleAt,s.sampleCount,s.alertCount,s.metrics
+  ])]);
+  if(gameSessionListSignature!==listSignature){
+    const scrollTop=list.scrollTop;
+    const newest=sessions.slice().reverse();
+    list.innerHTML=newest.map(session=>{
+      const m=session.metrics||{};
+      const selected=session.id===selectedGameSessionId;
+      const avgFPS=m.fps&&m.fps.count?m.fps.average.toFixed(0)+" FPS":"FPS unavailable";
+      const avgPing=m.pingMs&&m.pingMs.count?m.pingMs.average.toFixed(0)+" ms":"ping unavailable";
+      return '<button type="button" class="session-select'+(selected?" selected":"")+'" data-session-id="'+esc(session.id)+'">'+
+        '<div class="session-select-main"><span>'+esc(session.gameExe)+'</span><span class="session-status">'+esc(session.status)+'</span></div>'+
+        '<div class="session-select-meta"><span>'+new Date(session.startedAt*1000).toLocaleString()+'</span><span>'+sessionDurationText(session)+'</span><span>'+avgFPS+'</span><span>'+avgPing+'</span><span>'+(session.alertCount||0)+' alert events</span></div>'+
+        '</button>';
+    }).join("");
+    list.scrollTop=scrollTop;
+    gameSessionListSignature=listSignature;
+  }
+  const current=sessions.find(s=>s.id===selectedGameSessionId);
+  if(current)sessionLoadDetail(current);
+  renderGameSessionDetails();
+}
 function renderPerformanceAlerts(){
   const alerts=S.performanceAlerts||[];
   $("#performanceAlertCount").textContent=alerts.length?alerts.length+" active":"All clear";
@@ -516,6 +672,7 @@ function renderPerformance(){
   ].filter(Boolean).join(" · ")||"No external sensor readings available yet.";
 
   renderPerformanceAlerts();
+  renderGameSessions();
   const sys=S.system||{};
   const cpu=sys.haveCPU?sys.cpuPercent.toFixed(0)+"%":"—";
   $("#sysCPU").textContent=cpu;
@@ -798,6 +955,18 @@ $("#profileList").addEventListener("click",e=>{
   saveSettings({gameProfiles:profiles});
 });
 $("#processRefresh").onclick=loadSystemProcesses;
+$("#gameSessionExport").onclick=()=>window.location.assign("/api/sessions/export");
+$("#gameSessionList").addEventListener("click",e=>{
+  const button=e.target.closest("[data-session-id]");
+  if(!button)return;
+  const id=button.dataset.sessionId;
+  if(id===selectedGameSessionId)return;
+  selectedGameSessionId=id;
+  selectedGameSessionDetail=null;
+  selectedGameSessionDetailKey="";
+  selectedGameSessionDetailRenderKey="";
+  renderGameSessions();
+});
 $("#systemProcessList").addEventListener("click",e=>{
   const b=e.target.closest("[data-end-pid]");
   if(b)endBackgroundProcess(b.dataset.endPid,b.dataset.endName);

@@ -37,6 +37,9 @@ type App struct {
 	hardware          hardwareMetrics
 	performanceAlerts []PerformanceAlert
 	performanceAlertTrackers map[string]alertTracker
+	gameSessionStore *gameSessionStore
+	gameSessions []GameSession
+	sessionLastPersist time.Time
 	securityRefreshMu sync.Mutex
 
 	// game detection
@@ -48,6 +51,7 @@ type App struct {
 
 	// bandwidth
 	rxBps, txBps     float64
+	haveBandwidth    bool
 	rxTotal, txTotal uint64
 	rxHist, txHist   []float64
 
@@ -67,6 +71,12 @@ type App struct {
 func newApp(dataDir, exePath string) *App {
 	def := defaultSettings(dataDir)
 	st := &settingsStore{path: dataDir + "/settings.json", def: def}
+	sessionStore := newGameSessionStore(dataDir)
+	sessions, recoveredSessions, sessionErr := sessionStore.load()
+	if sessionErr != nil {
+		log.Println("load game session history:", sessionErr)
+		sessions = []GameSession{}
+	}
 	a := &App{
 		store:    st,
 		set:      st.load(),
@@ -81,6 +91,8 @@ func newApp(dataDir, exePath string) *App {
 		pingHist:    make([]float64, histLen),
 		gatewayHist: make([]float64, histLen),
 		performanceAlertTrackers: map[string]alertTracker{},
+		gameSessionStore: sessionStore,
+		gameSessions: sessions,
 	}
 	for i := range a.pingHist {
 		a.pingHist[i] = -2 // "no data yet" marker for the chart
@@ -93,6 +105,11 @@ func newApp(dataDir, exePath string) *App {
 		defer a.mu.Unlock()
 		return a.set.DownloadDir
 	})
+	if recoveredSessions {
+		if err := sessionStore.save(sessions); err != nil {
+			log.Println("save recovered game session history:", err)
+		}
+	}
 	return a
 }
 
@@ -106,10 +123,18 @@ func (a *App) start() {
 	go a.securityLoop()
 	go a.sensorLoop()
 	go a.performanceAlertLoop()
+	go a.gameSessionLoop()
 	startGameOverlay(a)
 }
 
-func (a *App) Quit() { a.quitOnce.Do(func() { close(a.quit) }) }
+func (a *App) Quit() {
+	a.quitOnce.Do(func() {
+		close(a.quit)
+		// Stop the recorder first, then finalize under the same app mutex so
+		// a tick already in flight cannot reopen a session after shutdown.
+		a.finishActiveGameSession(time.Now(), "stopped")
+	})
+}
 
 // ---------- modes ----------
 
@@ -355,6 +380,7 @@ func (a *App) netLoop() {
 				a.mu.Lock()
 				a.rxBps = float64(rx-lastRx) / dt
 				a.txBps = float64(tx-lastTx) / dt
+				a.haveBandwidth = true
 				a.rxTotal += rx - lastRx
 				a.txTotal += tx - lastTx
 				a.rxHist = push(a.rxHist, a.rxBps)
@@ -659,6 +685,7 @@ type stateDTO struct {
 	Security       securityStatus  `json:"security"`
 	Hardware       hardwareMetrics `json:"hardware"`
 	PerformanceAlerts []PerformanceAlert `json:"performanceAlerts"`
+	GameSessions []GameSession `json:"gameSessions"`
 	RxBps     float64     `json:"rxBps"`
 	TxBps     float64     `json:"txBps"`
 	RxTotal   uint64      `json:"rxTotal"`
@@ -701,6 +728,7 @@ func (a *App) Snapshot() stateDTO {
 		Security:  a.security,
 		Hardware:  a.hardware,
 		PerformanceAlerts: append([]PerformanceAlert(nil), a.performanceAlerts...),
+		GameSessions: cloneGameSessionSummaries(a.gameSessions),
 	}
 	if profileName, _, ok := a.activeGameProfileLocked(); ok {
 		d.ActiveProfile = profileName
@@ -820,4 +848,211 @@ func fmtRate(bps float64) string {
 func (a *App) refreshTray() {
 	tip, active := a.trayTip()
 	updateTray(tip, active)
+}
+
+func (a *App) activeSessionGameLocked() string {
+	if len(a.gameNames) == 0 {
+		return ""
+	}
+	if pid := foregroundGamePID(a.gamePIDs); pid != 0 {
+		if name := a.gamePIDNames[pid]; name != "" {
+			return name
+		}
+	}
+	// If Windows foreground detection temporarily points outside a game,
+	// keep recording the last selected game while its process remains alive.
+	if len(a.gameSessions) > 0 {
+		last := a.gameSessions[len(a.gameSessions)-1]
+		if last.Status == "active" {
+			for _, name := range a.gameNames {
+				if name == last.GameExe {
+					return name
+				}
+			}
+		}
+	}
+	return a.gameNames[0]
+}
+
+func (a *App) captureGameSessionSampleLocked(now time.Time) GameSessionSample {
+	sample := GameSessionSample{
+		At: now.Unix(),
+		DownloadBps: math.Max(0, a.rxBps),
+		UploadBps: math.Max(0, a.txBps),
+		HaveBandwidth: a.haveBandwidth,
+	}
+	if a.system.HaveCPU {
+		sample.CPUPercent, sample.HaveCPU = a.system.CPUPercent, true
+	}
+	if a.system.HaveMemory {
+		sample.MemoryPercent, sample.HaveMemory = a.system.MemoryPercent, true
+	}
+
+	ping := calculatePingStats(a.pingLast, a.pingOK, a.pingHist, a.pingSamples, a.set.PingTarget)
+	if ping.Have && len(a.pingSamples) > 0 {
+		sample.PacketLossPercent, sample.HavePacketLoss = ping.Loss, true
+		successful := 0
+		for _, value := range a.pingSamples {
+			if value >= 0 {
+				successful++
+			}
+		}
+		if successful > 0 {
+			sample.PingMS, sample.HavePing = ping.Avg, true
+		}
+		if successful > 1 {
+			sample.PingJitterMS, sample.HavePingJitter = ping.Jitter, true
+		}
+	}
+	gateway := calculatePingStats(a.gatewayLast, a.gatewayOK, a.gatewayHist, a.gatewaySamples, a.gatewayTarget)
+	if gateway.Have {
+		sample.GatewayPacketLossPercent, sample.HaveGatewayPacketLoss = gateway.Loss, true
+		successful := 0
+		for _, value := range a.gatewaySamples {
+			if value >= 0 {
+				successful++
+			}
+		}
+		if successful > 0 {
+			sample.GatewayPingMS, sample.HaveGatewayPing = gateway.Avg, true
+		}
+	}
+
+	hw := a.hardware
+	if hw.RTSS.Connected && hw.RTSS.UpdatedAt > 0 && now.Unix()-hw.RTSS.UpdatedAt <= int64(hwInfoFreshWindow.Seconds()) {
+		if hw.RTSS.HaveFPS && hw.RTSS.FPS > 0 {
+			sample.FPS, sample.HaveFPS = hw.RTSS.FPS, true
+		}
+		if hw.RTSS.HaveFrameTime && hw.RTSS.FrameTimeMS > 0 {
+			sample.FrameTimeMS, sample.HaveFrameTime = hw.RTSS.FrameTimeMS, true
+		}
+		if hw.RTSS.HaveOnePercent && hw.RTSS.OnePercentLow > 0 {
+			sample.OnePercentLow, sample.HaveOnePercentLow = hw.RTSS.OnePercentLow, true
+		}
+		if hw.RTSS.HaveZeroPointOne && hw.RTSS.ZeroPointOneLow > 0 {
+			sample.ZeroPointOneLow, sample.HaveZeroPointOneLow = hw.RTSS.ZeroPointOneLow, true
+		}
+	}
+	if hw.HWiNFO.Connected && hw.HWiNFO.UpdatedAt > 0 && now.Unix()-hw.HWiNFO.UpdatedAt <= int64(hwInfoFreshWindow.Seconds()) {
+		if hw.HWiNFO.HaveCPUTemp {
+			sample.CPUTempC, sample.HaveCPUTemp = hw.HWiNFO.CPUTempC, true
+		}
+		if hw.HWiNFO.HaveGPUTemp {
+			sample.GPUTempC, sample.HaveGPUTemp = hw.HWiNFO.GPUTempC, true
+		}
+		if hw.HWiNFO.HaveGPUUsage {
+			sample.GPULoadPercent, sample.HaveGPULoad = hw.HWiNFO.GPUUsage, true
+		}
+	}
+	return sample
+}
+
+func (a *App) gameSessionLoop() {
+	ticker := time.NewTicker(gameSessionSampleEvery)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			a.recordGameSessionSample(time.Now())
+		case <-a.quit:
+			return
+		}
+	}
+}
+
+func (a *App) recordGameSessionSample(now time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	select {
+	case <-a.quit:
+		return
+	default:
+	}
+
+	game := a.activeSessionGameLocked()
+	lastIndex := len(a.gameSessions) - 1
+	lastIsActive := lastIndex >= 0 && a.gameSessions[lastIndex].Status == "active"
+	changed := false
+	transitioned := false
+
+	if lastIsActive && (game == "" || a.gameSessions[lastIndex].GameExe != game) {
+		session := &a.gameSessions[lastIndex]
+		session.Status = "completed"
+		session.EndedAt = now.Unix()
+		session.ActiveAlertKeys = nil
+		changed = true
+		transitioned = true
+		lastIsActive = false
+	}
+	if game != "" && !lastIsActive {
+		session := GameSession{
+			ID: fmt.Sprintf("%d-%s", now.UnixNano(), game),
+			GameExe: game,
+			Status: "active",
+			StartedAt: now.Unix(),
+			LastSampleAt: now.Unix(),
+			Samples: []GameSessionSample{},
+			ActiveAlertKeys: []string{},
+		}
+		a.gameSessions = append(a.gameSessions, session)
+		if len(a.gameSessions) > maxStoredGameSessions {
+			a.gameSessions = append([]GameSession(nil), a.gameSessions[len(a.gameSessions)-maxStoredGameSessions:]...)
+		}
+		lastIndex = len(a.gameSessions) - 1
+		lastIsActive = true
+		changed = true
+		transitioned = true
+	}
+	if game != "" && lastIsActive {
+		sample := a.captureGameSessionSampleLocked(now)
+		appendGameSessionSample(&a.gameSessions[lastIndex], sample, a.performanceAlerts)
+		changed = true
+	}
+
+	if changed && (transitioned || now.Sub(a.sessionLastPersist) >= gameSessionSaveEvery || a.sessionLastPersist.IsZero()) {
+		a.persistGameSessionsLocked(now)
+	}
+}
+
+func (a *App) finishActiveGameSession(now time.Time, status string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.gameSessions) == 0 {
+		return
+	}
+	last := &a.gameSessions[len(a.gameSessions)-1]
+	if last.Status != "active" {
+		return
+	}
+	if status != "stopped" && status != "interrupted" {
+		status = "stopped"
+	}
+	last.Status = status
+	last.EndedAt = now.Unix()
+	last.ActiveAlertKeys = nil
+	a.persistGameSessionsLocked(now)
+}
+
+func (a *App) persistGameSessionsLocked(now time.Time) {
+	if a.gameSessionStore == nil {
+		return
+	}
+	if err := a.gameSessionStore.save(a.gameSessions); err != nil {
+		log.Println("save game session history:", err)
+		return
+	}
+	a.sessionLastPersist = now
+}
+
+
+// GameSessionDetail returns one full sample series for on-demand history viewing.
+func (a *App) GameSessionDetail(id string) (GameSession, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for i := range a.gameSessions {
+		if a.gameSessions[i].ID == id {
+			return cloneGameSessions([]GameSession{a.gameSessions[i]})[0], true
+		}
+	}
+	return GameSession{}, false
 }
