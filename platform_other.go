@@ -13,6 +13,7 @@ import (
 	"net"
 	"os"
 	"strconv"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -165,9 +166,10 @@ func listProcessDetails() []processDetails {
 			continue
 		}
 		out = append(out, processDetails{
-			PID: p.PID, Name: p.Name, MemoryBytes: processMemoryBytes(p.PID), CanTerminate: true,
+			PID: p.PID, Name: p.Name, MemoryBytes: processMemoryBytes(p.PID), CanTerminate: false,
 		})
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].MemoryBytes > out[j].MemoryBytes })
 	return out
 }
 
