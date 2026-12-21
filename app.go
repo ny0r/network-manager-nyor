@@ -726,11 +726,7 @@ func (a *App) Snapshot() stateDTO {
 		Security:  a.security,
 		Hardware:  a.hardware,
 		PerformanceAlerts: append([]PerformanceAlert(nil), a.performanceAlerts...),
-		GameSessions: cloneGameSessions(a.gameSessions),
-	}
-	for i := range d.GameSessions {
-		d.GameSessions[i].Samples = nil
-		d.GameSessions[i].ActiveAlertKeys = nil
+		GameSessions: cloneGameSessionSummaries(a.gameSessions),
 	}
 	if profileName, _, ok := a.activeGameProfileLocked(); ok {
 		d.ActiveProfile = profileName
