@@ -96,3 +96,7 @@ func startTray(a *App)                          {}
 func stopTray()                                 {}
 func updateTray(tip string, gaming bool)        {}
 func showFatal(msg string)                      { fmt.Fprintln(os.Stderr, msg) }
+
+
+// Game overlay is only available in the shipped Windows build.
+func startGameOverlay(a *App) {}

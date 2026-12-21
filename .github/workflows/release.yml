@@ -1,0 +1,85 @@
+name: Automatic Windows release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**.go"
+      - "web/**"
+      - "go.mod"
+      - "go.sum"
+      - "build.sh"
+      - ".github/workflows/**.yml"
+
+permissions:
+  contents: write
+
+# Serialize main-branch releases so each update gets a unique increasing patch version.
+concurrency:
+  group: nyor-main-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Test, build and publish
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Run Go tests
+        run: go test ./...
+
+      - name: Build Windows EXE and checksum
+        id: build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          latest_tag="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq '.tag_name' 2>/dev/null || true)"
+          if [[ -z "$latest_tag" ]]; then
+            latest_tag="v1.0.0"
+          fi
+
+          if [[ "$latest_tag" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            major="${BASH_REMATCH[1]}"
+            minor="${BASH_REMATCH[2]}"
+            patch="${BASH_REMATCH[3]}"
+          else
+            echo "Latest release tag is not a stable vMAJOR.MINOR.PATCH tag: $latest_tag" >&2
+            exit 1
+          fi
+
+          version="${major}.${minor}.$((patch + 1))"
+          tag="v$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+          mkdir -p dist
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath \
+            -ldflags "-H=windowsgui -s -w -X main.version=$version" \
+            -o dist/NYOR-Network-Manager.exe .
+
+          (cd dist && sha256sum NYOR-Network-Manager.exe > NYOR-Network-Manager.exe.sha256)
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "${{ steps.build.outputs.tag }}" \
+            dist/NYOR-Network-Manager.exe \
+            dist/NYOR-Network-Manager.exe.sha256 \
+            --title "NYOR Network Manager ${{ steps.build.outputs.tag }}" \
+            --generate-notes \
+            --target "$GITHUB_SHA" \
+            --latest

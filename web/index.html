@@ -208,13 +208,15 @@ input[type=range]{accent-color:var(--accent);width:180px}
       <h3>General</h3>
       <label class="f"><div class="lbl"><b>Start with Windows</b><span>Launches hidden in the system tray</span></div>
         <span class="switch"><input type="checkbox" id="sStartup"><i></i></span></label>
+      <label class="f"><div class="lbl"><b>In-game network overlay</b><span>Click-through stats · Ctrl+Shift+O · best in borderless mode</span></div>
+        <span class="switch"><input type="checkbox" id="sOverlay"><i></i></span></label>
       <label class="f"><div class="lbl"><b>Ping target</b><span>Host or IP used for ping, jitter and loss</span></div>
         <input type="text" id="sPing" style="width:170px" spellcheck="false"></label>
       <label class="f"><div class="lbl"><b>Speed units</b><span>How bandwidth is displayed</span></div>
         <select id="sUnits"><option value="MB">MB/s</option><option value="Mb">Mbps</option></select></label>
       <label class="f" style="align-items:flex-start;flex-direction:column"><div class="lbl"><b>Download folder</b></div>
         <input type="text" id="sDir" style="width:100%" spellcheck="false"></label>
-      <label class="f"><div class="lbl"><b>Automatic update checks</b><span id="updLine">Version</span></div>
+      <label class="f"><div class="lbl"><b>Automatic updates</b><span id="updLine">Checks and installs updates when you're not gaming or downloading</span></div>
         <span class="row"><button class="btn ghost sm" id="updCheck">Check now</button><span class="switch"><input type="checkbox" id="sAutoUpd"><i></i></span></span></label>
       <div class="sub">Settings live in <span id="dataDir"></span> next to the app. Delete that folder to reset.</div>
     </div>
@@ -313,12 +315,19 @@ function renderUpdate(){
   const show=["available","downloading","installing"].includes(u.status)||(u.status==="error"&&u.latest);
   box.style.display=show?"flex":"none";bar.style.display=u.status==="downloading"?"block":"none";
   if(show){
-    if(u.status==="available"){$("#uTitle").textContent="Update available: v"+u.latest;$("#uSub").textContent="· you have v"+u.current+(u.notes?" · "+u.notes.split("\n")[0].slice(0,120):"");btn.style.display="";btn.disabled=false;btn.textContent="Update now"}
+    if(u.status==="available"){
+      $("#uTitle").textContent="Update available: v"+u.latest;
+      $("#uSub").textContent=S.settings.autoCheckUpdates
+        ?"· will install automatically when no game or NYOR download is active"
+        :"· you have v"+u.current+(u.notes?" · "+u.notes.split("\n")[0].slice(0,120):"");
+      btn.style.display=S.settings.autoCheckUpdates?"none":"";
+      btn.disabled=false;btn.textContent="Install now";
+    }
     else if(u.status==="downloading"){$("#uTitle").textContent="Downloading v"+u.latest+"…";$("#uSub").textContent=Math.round(u.progress*100)+"%";bar.firstElementChild.style.width=(u.progress*100)+"%";btn.style.display="none"}
     else if(u.status==="installing"){$("#uTitle").textContent="Installed. Restarting NYOR…";$("#uSub").textContent="";btn.style.display="none"}
     else{$("#uTitle").textContent="Update failed";$("#uSub").textContent="· "+u.error;btn.style.display="";btn.textContent="Check again";btn.disabled=false;btn.dataset.retry="1"}
   }
-  const line={checking:"Checking…",uptodate:"You're up to date (v"+u.current+")",error:u.error||"Check failed",available:"v"+u.latest+" is available"}[u.status]||"Version v"+u.current;
+  const line={checking:"Checking…",uptodate:"You're up to date (v"+u.current+")",error:u.error||"Check failed",available:S.settings.autoCheckUpdates?"v"+u.latest+" will install automatically when idle":"v"+u.latest+" is available"}[u.status]||"Version v"+u.current;
   $("#updLine").textContent=line;
 }
 function renderDownloads(){
@@ -355,6 +364,7 @@ function fillSettings(){
   $("#sAction").value=s.gamingAction;$("#sLimit").value=s.gamingLimitKBps;$("#limVal").textContent="· "+fmtKB(s.gamingLimitKBps);
   $("#limRow").style.display=s.gamingAction==="limit"?"flex":"none";
   $("#sRestore").value=s.restoreDelaySec;$("#sBoost").checked=s.boostPriority;$("#sStartup").checked=s.startWithWindows;
+  $("#sOverlay").checked=!!s.overlayEnabled;
   $("#sPing").value=s.pingTarget;$("#sAutoUpd").checked=s.autoCheckUpdates;$("#sDir").value=s.downloadDir;$("#sUnits").value=units();
 }
 const fmtKB=k=>k>=1024?(k/1024).toFixed(k%1024?1:0)+" MB/s":k+" KB/s";
@@ -392,6 +402,7 @@ bind("#sLimit","change",()=>saveSettings({gamingLimitKBps:+$("#sLimit").value}))
 bind("#sRestore","change",()=>saveSettings({restoreDelaySec:+$("#sRestore").value||0}));
 bind("#sBoost","change",()=>saveSettings({boostPriority:$("#sBoost").checked}));
 bind("#sStartup","change",()=>saveSettings({startWithWindows:$("#sStartup").checked}));
+bind("#sOverlay","change",()=>saveSettings({overlayEnabled:$("#sOverlay").checked}));
 bind("#sPing","change",()=>saveSettings({pingTarget:$("#sPing").value}));
 bind("#sDir","change",()=>saveSettings({downloadDir:$("#sDir").value}));
 bind("#sUnits","change",()=>{localStorage.setItem("units",$("#sUnits").value);render()});
