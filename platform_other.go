@@ -197,3 +197,14 @@ func readSecurityStatus() (securityStatus, error) {
 	return securityStatus{}, errors.New("Windows security checks are only available in the Windows build")
 }
 
+
+ 
+func foregroundGamePID(gamePIDs []uint32) uint32 { return 0 }
+
+func readRTSSFrameMetrics(pid uint32, now time.Time) frameMetrics {
+	return frameMetrics{Status: "RTSS shared memory is available only in the Windows build"}
+}
+
+func browseHWiNFOLog() (string, error) {
+	return "", errors.New("HWiNFO CSV file selection is available only in the Windows build")
+}
