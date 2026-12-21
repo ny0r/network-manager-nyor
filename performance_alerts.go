@@ -159,16 +159,23 @@ func updatePerformanceAlerts(
 				tracker.active = true
 			}
 		} else {
-			tracker.since = time.Time{}
-			if tracker.active && condition.recovered() {
-				if tracker.clearSince.IsZero() {
-					tracker.clearSince = now
-				}
-				if now.Sub(tracker.clearSince) >= performanceAlertRecover {
-					tracker.active = false
+			if tracker.active {
+				// Keep the original alert start time while readings sit in the
+				// hysteresis band; clear only after a sustained recovery.
+				if condition.recovered() {
+					if tracker.clearSince.IsZero() {
+						tracker.clearSince = now
+					}
+					if now.Sub(tracker.clearSince) >= performanceAlertRecover {
+						tracker.active = false
+						tracker.since = time.Time{}
+						tracker.clearSince = time.Time{}
+					}
+				} else {
 					tracker.clearSince = time.Time{}
 				}
 			} else {
+				tracker.since = time.Time{}
 				tracker.clearSince = time.Time{}
 			}
 		}
