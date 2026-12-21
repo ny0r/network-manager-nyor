@@ -299,7 +299,7 @@ func runTraceroute(target string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 14*time.Second)
 	defer cancel()
 
-	command := exec.CommandContext(ctx, "tracert.exe", "-d", "-h", "12", "-w", "700", target)
+	command := exec.CommandContext(ctx, "tracert.exe", "-d", "-h", "12", "-w", "350", target)
 	output, err := command.CombinedOutput()
 	if len(output) > 48<<10 {
 		output = output[:48<<10]
