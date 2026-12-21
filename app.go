@@ -42,6 +42,7 @@ type App struct {
 	// game detection
 	gameNames    []string
 	gamePIDs     []uint32 // detected game process IDs, used to scope the overlay to the foreground game
+	gamePIDNames map[uint32]string // PID-to-executable mapping for foreground profile selection
 	lastGameSeen time.Time
 	boosted      map[uint32]uint32 // pid -> original priority class
 
@@ -74,6 +75,7 @@ func newApp(dataDir, exePath string) *App {
 		throttle: &Throttle{},
 		quit:     make(chan struct{}),
 		boosted:  map[uint32]uint32{},
+		gamePIDNames: map[uint32]string{},
 		rxHist:   make([]float64, histLen),
 		txHist:   make([]float64, histLen),
 		pingHist:    make([]float64, histLen),
@@ -132,16 +134,16 @@ func (a *App) gamingActiveLocked() (active bool, restoring bool, restoreIn int) 
 	return false, false, 0
 }
 
-// activeGameProfileLocked chooses the first matching profile from the sorted
-// detected-game list, making behavior deterministic when launchers and games
-// are both detected at once. Caller must hold a.mu.
+// activeGameProfileLocked prefers the profile for the detected process that
+// owns the foreground window. If Windows cannot identify a matching foreground
+// process, it falls back to the sorted detected-game list. Caller holds a.mu.
 func (a *App) activeGameProfileLocked() (string, GameProfile, bool) {
-	for _, name := range a.gameNames {
-		if profile, ok := a.set.GameProfiles[name]; ok {
-			return name, profile, true
-		}
-	}
-	return "", GameProfile{}, false
+	return selectActiveGameProfile(
+		a.gameNames,
+		a.gamePIDNames,
+		foregroundGamePID(a.gamePIDs),
+		a.set.GameProfiles,
+	)
 }
 
 func (a *App) applyThrottleLocked() {
@@ -249,6 +251,7 @@ func (a *App) scanOnce() {
 	}
 	found := map[string]bool{}
 	pids := map[uint32]bool{}
+	pidNames := make(map[uint32]string)
 	alive := map[uint32]bool{}
 	for _, p := range procs {
 		alive[p.PID] = true
@@ -256,6 +259,7 @@ func (a *App) scanOnce() {
 		if builtinGames[n] || custom[n] {
 			found[n] = true
 			pids[p.PID] = true
+			pidNames[p.PID] = n
 		}
 	}
 	names := make([]string, 0, len(found))
@@ -270,38 +274,45 @@ func (a *App) scanOnce() {
 	changed := fmt.Sprint(names) != fmt.Sprint(a.gameNames)
 	a.gameNames = names
 	a.gamePIDs = gamePIDs
+	a.gamePIDNames = pidNames
 	if len(names) > 0 {
 		a.lastGameSeen = time.Now()
 	}
 	a.applyThrottleLocked()
 	active, _, _ := a.gamingActiveLocked()
 	boostPriority := a.set.BoostPriority
-	for _, name := range names {
-		if profile, ok := a.set.GameProfiles[name]; ok {
-			boostPriority = profile.BoostPriority
-			break
-		}
+	boostPIDs := gamePIDs
+	if profileName, profile, ok := a.activeGameProfileLocked(); ok {
+		boostPriority = profile.BoostPriority
+		boostPIDs = gameProfileProcessIDs(gamePIDs, pidNames, profileName)
 	}
-	want := active && boostPriority && len(names) > 0
+	want := active && boostPriority && len(boostPIDs) > 0
 
-	// priority boost bookkeeping
-	for pid := range a.boosted {
-		if !alive[pid] {
-			delete(a.boosted, pid)
+	// Restore processes that are no longer covered by the selected profile,
+	// including when the foreground game changes but gaming remains active.
+	boostTargets := make(map[uint32]bool, len(boostPIDs))
+	if want {
+		for _, pid := range boostPIDs {
+			boostTargets[pid] = true
 		}
 	}
 	var toBoost []uint32
 	var toRestore [][2]uint32
+	for pid, orig := range a.boosted {
+		if !alive[pid] {
+			delete(a.boosted, pid)
+			continue
+		}
+		if !boostTargets[pid] {
+			toRestore = append(toRestore, [2]uint32{pid, orig})
+			delete(a.boosted, pid)
+		}
+	}
 	if want {
-		for pid := range pids {
+		for _, pid := range boostPIDs {
 			if _, ok := a.boosted[pid]; !ok {
 				toBoost = append(toBoost, pid)
 			}
-		}
-	} else {
-		for pid, orig := range a.boosted {
-			toRestore = append(toRestore, [2]uint32{pid, orig})
-			delete(a.boosted, pid)
 		}
 	}
 	a.mu.Unlock()
