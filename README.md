@@ -3,6 +3,7 @@
 Portable Windows (64-bit) network manager for gamers. Single EXE, AMOLED-black interface.
 
 - Automatic game detection (60+ popular games) and custom games
+- Click-through in-game overlay with live download/upload, ping, jitter and packet loss (Ctrl+Shift+O toggles visibility)
 - Auto / Gaming / Normal modes
 - Live bandwidth, ping, jitter and packet loss
 - Built-in download manager with pause/resume; speed limit or pause while gaming, restored automatically
