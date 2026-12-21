@@ -517,6 +517,7 @@ let selectedGameSessionId="";
 let selectedGameSessionDetail=null;
 let selectedGameSessionDetailKey="";
 let selectedGameSessionDetailRenderKey="";
+let gameSessionListSignature="";
 function sessionDurationText(session){
   const end=session.endedAt||Math.floor(Date.now()/1000);
   const seconds=Math.max(0,end-(session.startedAt||end));
@@ -608,9 +609,12 @@ function renderGameSessions(){
   $("#gameSessionCount").textContent=sessions.length+" session"+(sessions.length===1?"":"s");
   const list=$("#gameSessionList");
   if(!sessions.length){
-    list.innerHTML='<div class="empty">No game sessions recorded yet. Start a supported game to begin collecting session metrics.</div>';
-    selectedGameSessionId="";selectedGameSessionDetail=null;selectedGameSessionDetailKey="";selectedGameSessionDetailRenderKey="";
-    $("#gameSessionDetails").innerHTML='<div class="sub">Session metrics are stored locally in NYOR-Data/game-sessions.json.</div>';
+    if(gameSessionListSignature!=="empty"){
+      gameSessionListSignature="empty";
+      list.innerHTML='<div class="empty">No game sessions recorded yet. Start a supported game to begin collecting session metrics.</div>';
+      selectedGameSessionId="";selectedGameSessionDetail=null;selectedGameSessionDetailKey="";selectedGameSessionDetailRenderKey="";
+      $("#gameSessionDetails").innerHTML='<div class="sub">Session metrics are stored locally in NYOR-Data/game-sessions.json.</div>';
+    }
     return;
   }
   if(!sessions.some(s=>s.id===selectedGameSessionId)){
@@ -619,17 +623,25 @@ function renderGameSessions(){
     selectedGameSessionDetailKey="";
     selectedGameSessionDetailRenderKey="";
   }
-  const newest=sessions.slice().reverse();
-  list.innerHTML=newest.map(session=>{
-    const m=session.metrics||{};
-    const selected=session.id===selectedGameSessionId;
-    const avgFPS=m.fps&&m.fps.count?m.fps.average.toFixed(0)+" FPS":"FPS unavailable";
-    const avgPing=m.pingMs&&m.pingMs.count?m.pingMs.average.toFixed(0)+" ms":"ping unavailable";
-    return '<button type="button" class="session-select'+(selected?" selected":"")+'" data-session-id="'+esc(session.id)+'">'+
-      '<div class="session-select-main"><span>'+esc(session.gameExe)+'</span><span class="session-status">'+esc(session.status)+'</span></div>'+
-      '<div class="session-select-meta"><span>'+new Date(session.startedAt*1000).toLocaleString()+'</span><span>'+sessionDurationText(session)+'</span><span>'+avgFPS+'</span><span>'+avgPing+'</span><span>'+(session.alertCount||0)+' alert events</span></div>'+
-      '</button>';
-  }).join("");
+  const listSignature=JSON.stringify([selectedGameSessionId,sessions.map(s=>[
+    s.id,s.status,s.startedAt,s.endedAt,s.lastSampleAt,s.sampleCount,s.alertCount,s.metrics
+  ])]);
+  if(gameSessionListSignature!==listSignature){
+    const scrollTop=list.scrollTop;
+    const newest=sessions.slice().reverse();
+    list.innerHTML=newest.map(session=>{
+      const m=session.metrics||{};
+      const selected=session.id===selectedGameSessionId;
+      const avgFPS=m.fps&&m.fps.count?m.fps.average.toFixed(0)+" FPS":"FPS unavailable";
+      const avgPing=m.pingMs&&m.pingMs.count?m.pingMs.average.toFixed(0)+" ms":"ping unavailable";
+      return '<button type="button" class="session-select'+(selected?" selected":"")+'" data-session-id="'+esc(session.id)+'">'+
+        '<div class="session-select-main"><span>'+esc(session.gameExe)+'</span><span class="session-status">'+esc(session.status)+'</span></div>'+
+        '<div class="session-select-meta"><span>'+new Date(session.startedAt*1000).toLocaleString()+'</span><span>'+sessionDurationText(session)+'</span><span>'+avgFPS+'</span><span>'+avgPing+'</span><span>'+(session.alertCount||0)+' alert events</span></div>'+
+        '</button>';
+    }).join("");
+    list.scrollTop=scrollTop;
+    gameSessionListSignature=listSignature;
+  }
   const current=sessions.find(s=>s.id===selectedGameSessionId);
   if(current)sessionLoadDetail(current);
   renderGameSessionDetails();
