@@ -31,6 +31,11 @@ type App struct {
 	updater  *Updater
 	restart  bool // relaunch after quitting (set by the updater)
 
+	// Lightweight system and security health telemetry.
+	system            systemStats
+	security          securityStatus
+	securityRefreshMu sync.Mutex
+
 	// game detection
 	gameNames    []string
 	gamePIDs     []uint32 // detected game process IDs, used to scope the overlay to the foreground game
@@ -82,6 +87,8 @@ func (a *App) start() {
 	go a.netLoop()
 	go a.pingLoop()
 	go a.updater.loop()
+	go a.systemLoop()
+	go a.securityLoop()
 	startGameOverlay(a)
 }
 
@@ -110,14 +117,30 @@ func (a *App) gamingActiveLocked() (active bool, restoring bool, restoreIn int) 
 	return false, false, 0
 }
 
+// activeGameProfileLocked chooses the first matching profile from the sorted
+// detected-game list, making behavior deterministic when launchers and games
+// are both detected at once. Caller must hold a.mu.
+func (a *App) activeGameProfileLocked() (string, GameProfile, bool) {
+	for _, name := range a.gameNames {
+		if profile, ok := a.set.GameProfiles[name]; ok {
+			return name, profile, true
+		}
+	}
+	return "", GameProfile{}, false
+}
+
 func (a *App) applyThrottleLocked() {
 	active, _, _ := a.gamingActiveLocked()
+	action, limit := a.set.GamingAction, a.set.GamingLimitKBps
+	if _, profile, ok := a.activeGameProfileLocked(); ok {
+		action, limit = profile.Action, profile.LimitKBps
+	}
 	var rate int64
 	if active {
-		if a.set.GamingAction == "pause" {
+		if action == "pause" {
 			rate = -1
 		} else {
-			rate = int64(a.set.GamingLimitKBps) * 1024
+			rate = int64(limit) * 1024
 		}
 	}
 	a.throttle.SetRate(rate)
@@ -152,6 +175,10 @@ func (a *App) Settings() Settings {
 	defer a.mu.Unlock()
 	s := a.set
 	s.CustomGames = append([]string{}, s.CustomGames...)
+	s.GameProfiles = make(map[string]GameProfile, len(a.set.GameProfiles))
+	for k, v := range a.set.GameProfiles {
+		s.GameProfiles[k] = v
+	}
 	return s
 }
 
@@ -233,7 +260,14 @@ func (a *App) scanOnce() {
 	}
 	a.applyThrottleLocked()
 	active, _, _ := a.gamingActiveLocked()
-	want := active && a.set.BoostPriority && len(names) > 0
+	boostPriority := a.set.BoostPriority
+	for _, name := range names {
+		if profile, ok := a.set.GameProfiles[name]; ok {
+			boostPriority = profile.BoostPriority
+			break
+		}
+	}
+	want := active && boostPriority && len(names) > 0
 
 	// priority boost bookkeeping
 	for pid := range a.boosted {
@@ -368,6 +402,74 @@ func resolveV4(host string) net.IP {
 	return nil
 }
 
+
+ // ---------- system and security health ----------
+
+func (a *App) systemLoop() {
+	t := time.NewTicker(2 * time.Second)
+	defer t.Stop()
+
+	var previous platformCounters
+	havePrevious := false
+	for {
+		current, err := readPlatformCounters()
+		if err == nil {
+			a.mu.Lock()
+			a.system.MemoryUsed = current.MemoryUsed
+			a.system.MemoryTotal = current.MemoryTotal
+			a.system.HaveMemory = current.MemoryTotal > 0
+			if havePrevious && current.Kernel >= previous.Kernel && current.User >= previous.User && current.Idle >= previous.Idle {
+				total := (current.Kernel - previous.Kernel) + (current.User - previous.User)
+				idle := current.Idle - previous.Idle
+				if total > 0 {
+					if idle > total {
+						idle = total
+					}
+					a.system.CPUPercent = math.Max(0, math.Min(100, (float64(total)-float64(idle))*100/float64(total)))
+					a.system.HaveCPU = true
+				}
+			}
+			a.mu.Unlock()
+			previous, havePrevious = current, true
+		}
+		select {
+		case <-t.C:
+		case <-a.quit:
+			return
+		}
+	}
+}
+
+func (a *App) securityLoop() {
+	a.RefreshSecurity()
+	t := time.NewTicker(10 * time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-t.C:
+			a.RefreshSecurity()
+		case <-a.quit:
+			return
+		}
+	}
+}
+
+// RefreshSecurity is deliberately read-only. It reports unknown when Windows
+// cannot provide Defender or firewall state; it never changes security policy.
+func (a *App) RefreshSecurity() {
+	a.securityRefreshMu.Lock()
+	defer a.securityRefreshMu.Unlock()
+
+	status, err := readSecurityStatus()
+	if err != nil {
+		status.Error = err.Error()
+	}
+	status.CheckedAt = time.Now().Unix()
+	a.mu.Lock()
+	a.security = status
+	a.mu.Unlock()
+}
+
 // ---------- snapshot for the UI ----------
 
 type pingStats struct {
@@ -389,8 +491,11 @@ type stateDTO struct {
 	Gaming    bool        `json:"gaming"`
 	Restoring bool        `json:"restoring"`
 	RestoreIn int         `json:"restoreIn"`
-	Games     []string    `json:"games"`
-	Limit     int64       `json:"limitBps"` // 0 unlimited, -1 paused
+	Games          []string       `json:"games"`
+	ActiveProfile  string         `json:"activeProfile"`
+	Limit          int64          `json:"limitBps"` // 0 unlimited, -1 paused
+	System         systemStats    `json:"system"`
+	Security       securityStatus `json:"security"`
 	RxBps     float64     `json:"rxBps"`
 	TxBps     float64     `json:"txBps"`
 	RxTotal   uint64      `json:"rxTotal"`
@@ -409,6 +514,10 @@ func (a *App) Snapshot() stateDTO {
 	active, restoring, left := a.gamingActiveLocked()
 	s := a.set
 	s.CustomGames = append([]string{}, s.CustomGames...)
+	s.GameProfiles = make(map[string]GameProfile, len(a.set.GameProfiles))
+	for k, v := range a.set.GameProfiles {
+		s.GameProfiles[k] = v
+	}
 	d := stateDTO{
 		Version:   version,
 		Settings:  s,
@@ -424,6 +533,11 @@ func (a *App) Snapshot() stateDTO {
 		TxHist:    append([]float64(nil), a.txHist...),
 		DataDir:   a.dataDir,
 		Builtin:   len(builtinGames),
+		System:    a.system,
+		Security:  a.security,
+	}
+	if profileName, _, ok := a.activeGameProfileLocked(); ok {
+		d.ActiveProfile = profileName
 	}
 	p := pingStats{Last: a.pingLast, OK: a.pingOK, Hist: append([]float64(nil), a.pingHist...), Target: s.PingTarget}
 	var okv []float64
