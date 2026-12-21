@@ -107,10 +107,10 @@ func processMemoryBytes(pid uint32) uint64 {
 	if r == 0 {
 		return 0
 	}
-	if counters.PrivateUsage != 0 {
-		return uint64(counters.PrivateUsage)
+	if counters.WorkingSetSize != 0 {
+		return uint64(counters.WorkingSetSize)
 	}
-	return uint64(counters.WorkingSetSize)
+	return uint64(counters.PrivateUsage)
 }
 
 func listProcessDetails() []processDetails {
