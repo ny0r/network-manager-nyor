@@ -406,7 +406,7 @@ func (a *App) gatewayPingLoop() {
 	var gatewayIP net.IP
 	var lastDiscovery time.Time
 	for {
-		if gatewayIP == nil || time.Since(lastDiscovery) >= 30*time.Second {
+		if lastDiscovery.IsZero() || time.Since(lastDiscovery) >= 30*time.Second {
 			ip, err := defaultGatewayIPv4()
 			if err == nil && ip != nil && ip.To4() != nil {
 				gatewayIP = ip.To4()
@@ -421,17 +421,20 @@ func (a *App) gatewayPingLoop() {
 			a.mu.Unlock()
 		}
 
-		ms, ok := -1.0, false
+		ms, ok := -2.0, false // -2 means no gateway route; -1 means a probe was lost
 		if gatewayIP != nil {
+			ms = -1
 			if elapsed, good := pingOnce(gatewayIP, 700*time.Millisecond); good {
 				ms, ok = float64(elapsed.Microseconds())/1000.0, true
 			}
 		}
 
 		a.mu.Lock()
-		a.gatewaySamples = append(a.gatewaySamples, ms)
-		if len(a.gatewaySamples) > pingWin {
-			a.gatewaySamples = a.gatewaySamples[1:]
+		if gatewayIP != nil {
+			a.gatewaySamples = append(a.gatewaySamples, ms)
+			if len(a.gatewaySamples) > pingWin {
+				a.gatewaySamples = a.gatewaySamples[1:]
+			}
 		}
 		a.gatewayHist = push(a.gatewayHist, ms)
 		a.gatewayLast, a.gatewayOK = ms, ok
