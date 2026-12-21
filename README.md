@@ -32,7 +32,7 @@ detected game or NYOR download is active. NYOR restarts itself after installatio
 need to manually download or replace the EXE.
 
 Use Settings → Check now to check manually. Turn off **Automatic updates** to keep manual control.
-A release missing either the EXE or its checksum is refused by the updater.
+A release missing either the EXE or its checksum is refused by the updater. After a verified replacement has started successfully, NYOR removes its own adjacent `.old` backup and stale `.new` staging file. The previous EXE backup is kept until that successful restart; unrelated installers and release downloads are not deleted.
 
 The game overlay is a separate, click-through Windows window (no game injection or graphics hooks). It follows the foreground detected game and is most reliable in borderless-windowed mode; exclusive fullscreen can prevent third-party overlays from appearing. Press Ctrl+Shift+O to hide or show it while a game is active.
 
