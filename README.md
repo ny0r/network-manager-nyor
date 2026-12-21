@@ -3,9 +3,11 @@
 Portable Windows (64-bit) network manager for gamers. Single EXE, AMOLED-black interface.
 
 - Automatic game detection (60+ popular games) and custom games
-- Click-through in-game overlay with live download/upload, ping, jitter and packet loss (Ctrl+Shift+O toggles visibility)
+- Click-through in-game overlay with live download/upload, ping, jitter, packet loss, FPS and available hardware sensors (Ctrl+Shift+O toggles visibility)
+- Configurable overlay corners, compact/expanded layouts, opacity and metric visibility, with per-game layout/corner overrides
+- Network Diagnostics with separate auto-detected gateway and Internet ping history, packet loss/jitter summaries, on-demand DNS lookup and bounded Windows traceroute
 - Live CPU and RAM monitoring, read-only Windows Defender/firewall status, and a guarded background-app manager
-- Per-game profiles for NYOR download behavior and process priority
+- Per-game profiles for NYOR download behavior, process priority and overlay appearance
 - Auto / Gaming / Normal modes
 - Live bandwidth, ping, jitter and packet loss
 - Built-in download manager with pause/resume; speed limit or pause while gaming, restored automatically
@@ -35,6 +37,10 @@ Use Settings → Check now to check manually. Turn off **Automatic updates** to 
 A release missing either the EXE or its checksum is refused by the updater. After a verified replacement has started successfully, NYOR removes its own adjacent `.old` backup and stale `.new` staging file. The previous EXE backup is kept until that successful restart; unrelated installers and release downloads are not deleted.
 
 The game overlay is a separate, click-through Windows window (no game injection or graphics hooks). It follows the foreground detected game and is most reliable in borderless-windowed mode; exclusive fullscreen can prevent third-party overlays from appearing. Press Ctrl+Shift+O to hide or show it while a game is active.
+
+Overlay appearance is configurable in Settings: choose a corner on the foreground game's monitor, compact or expanded layout, opacity, and whether network or hardware rows are visible. Per-game profiles can override the global corner and layout. The overlay remains click-through and the Ctrl+Shift+O shortcut is unchanged.
+
+Network Diagnostics compares the auto-discovered IPv4 default gateway with the configured Internet ping target. Gateway probes run every two seconds and route discovery refreshes every 30 seconds. DNS lookup uses the Windows-configured resolver; traceroute runs only when requested, is limited to 12 hops, and has a 14-second timeout. These diagnostics are read-only and do not alter DNS, routes, firewall rules or router settings.
 
 The Performance & Health tab reads CPU load and physical memory directly from Windows, reports Defender and firewall state without changing security settings, and lists background applications by memory use. End Task is a user-confirmed action; Windows-critical processes, NYOR and configured games are protected. Defender/firewall status is shown as unknown if Windows cannot provide it.
 

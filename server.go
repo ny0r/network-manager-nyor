@@ -60,6 +60,8 @@ func startServer(app *App) (*Server, error) {
 	mux.HandleFunc("/api/system/terminate", s.api(http.MethodPost, s.handleTerminateProcess))
 	mux.HandleFunc("/api/system/security/check", s.api(http.MethodPost, s.handleSecurityCheck))
 	mux.HandleFunc("/api/sensors/hwinfo/browse", s.api(http.MethodPost, s.handleHWiNFOBrowse))
+	mux.HandleFunc("/api/network/traceroute", s.api(http.MethodPost, s.handleNetworkTraceroute))
+	mux.HandleFunc("/api/network/dns", s.api(http.MethodPost, s.handleNetworkDNS))
 	mux.HandleFunc("/api/downloads/add", s.api(http.MethodPost, s.handleDLAdd))
 	mux.HandleFunc("/api/downloads/action", s.api(http.MethodPost, s.handleDLAction))
 	mux.HandleFunc("/api/update/check", s.api(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
@@ -137,6 +139,48 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+
+func (s *Server) handleNetworkTraceroute(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Target string `json:"target"`
+	}
+	if json.NewDecoder(r.Body).Decode(&input) != nil {
+		writeJSON(w, 400, map[string]string{"error": "invalid traceroute request"})
+		return
+	}
+	target, err := validateNetworkTarget(input.Target)
+	if err != nil {
+		writeJSON(w, 400, map[string]string{"error": err.Error()})
+		return
+	}
+	started := time.Now()
+	output, traceErr := runTraceroute(target)
+	result := tracerouteResult{
+		Target: target, ElapsedMS: time.Since(started).Milliseconds(),
+		Output: output,
+	}
+	if traceErr != nil {
+		result.Error = traceErr.Error()
+	}
+	writeJSON(w, 200, result)
+}
+
+func (s *Server) handleNetworkDNS(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Target string `json:"target"`
+	}
+	if json.NewDecoder(r.Body).Decode(&input) != nil {
+		writeJSON(w, 400, map[string]string{"error": "invalid DNS lookup request"})
+		return
+	}
+	target, err := validateNetworkTarget(input.Target)
+	if err != nil {
+		writeJSON(w, 400, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, 200, lookupSystemDNS(target))
 }
 
 func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {

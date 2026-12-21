@@ -208,3 +208,11 @@ func readRTSSFrameMetrics(pid uint32, now time.Time) frameMetrics {
 func browseHWiNFOLog() (string, error) {
 	return "", errors.New("HWiNFO CSV file selection is available only in the Windows build")
 }
+
+func defaultGatewayIPv4() (net.IP, error) {
+	return nil, errors.New("gateway route discovery is only available in the Windows build")
+}
+
+func runTraceroute(target string) (string, error) {
+	return "", errors.New("traceroute is only available in the Windows build")
+}

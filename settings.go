@@ -11,9 +11,11 @@ import (
 
 // GameProfile overrides the global gaming behavior for one executable.
 type GameProfile struct {
-	Action      string `json:"action"`      // limit | pause
-	LimitKBps   int    `json:"limitKBps"`
-	BoostPriority bool `json:"boostPriority"`
+	Action         string `json:"action"`         // limit | pause
+	LimitKBps      int    `json:"limitKBps"`
+	BoostPriority  bool   `json:"boostPriority"`
+	OverlayLayout  string `json:"overlayLayout,omitempty"`  // inherit | compact | expanded
+	OverlayPosition string `json:"overlayPosition,omitempty"` // inherit | top-right | top-left | bottom-right | bottom-left
 }
 
 // Settings are stored locally in settings.json next to the EXE (portable).
@@ -27,8 +29,13 @@ type Settings struct {
 	PingTarget       string   `json:"pingTarget"`       // host or IP
 	StartWithWindows bool     `json:"startWithWindows"` // mirrors the Run registry key
 	BoostPriority    bool     `json:"boostPriority"`    // raise game process priority while gaming
-	OverlayEnabled   bool     `json:"overlayEnabled"`   // show the click-through in-game network overlay
-	DownloadDir      string   `json:"downloadDir"`
+	OverlayEnabled      bool   `json:"overlayEnabled"`      // show the click-through in-game network overlay
+	OverlayPosition     string `json:"overlayPosition"`     // top-right | top-left | bottom-right | bottom-left
+	OverlayLayout       string `json:"overlayLayout"`       // compact | expanded
+	OverlayOpacity      int    `json:"overlayOpacity"`      // 40..100
+	OverlayShowNetwork  bool   `json:"overlayShowNetwork"`
+	OverlayShowHardware bool   `json:"overlayShowHardware"`
+	DownloadDir         string `json:"downloadDir"`
 	HWiNFOLogPath    string   `json:"hwinfoLogPath"` // optional live sensor CSV selected from HWiNFO
 	AutoCheckUpdates bool     `json:"autoCheckUpdates"`
 }
@@ -48,9 +55,24 @@ func defaultSettings(dataDir string) Settings {
 		GameProfiles:     map[string]GameProfile{},
 		PingTarget:       "1.1.1.1",
 		BoostPriority:    true,
-		OverlayEnabled:   true,
-		AutoCheckUpdates: true,
+		OverlayEnabled:      true,
+		OverlayPosition:     "top-right",
+		OverlayLayout:       "expanded",
+		OverlayOpacity:      88,
+		OverlayShowNetwork:  true,
+		OverlayShowHardware: true,
+		AutoCheckUpdates:    true,
 		DownloadDir:      dl,
+	}
+}
+
+
+func validOverlayPosition(position string) bool {
+	switch position {
+	case "top-right", "top-left", "bottom-right", "bottom-left":
+		return true
+	default:
+		return false
 	}
 }
 
@@ -118,6 +140,12 @@ func (s *Settings) sanitize(def Settings) {
 		if profile.LimitKBps > 1000000 {
 			profile.LimitKBps = 1000000
 		}
+		if profile.OverlayLayout != "compact" && profile.OverlayLayout != "expanded" {
+			profile.OverlayLayout = ""
+		}
+		if !validOverlayPosition(profile.OverlayPosition) {
+			profile.OverlayPosition = ""
+		}
 		profiles[n] = profile
 	}
 	s.GameProfiles = profiles
@@ -126,6 +154,19 @@ func (s *Settings) sanitize(def Settings) {
 	if s.PingTarget == "" || len(s.PingTarget) > 253 || strings.ContainsAny(s.PingTarget, " /\\\"'") {
 		s.PingTarget = def.PingTarget
 	}
+	if s.OverlayLayout != "compact" && s.OverlayLayout != "expanded" {
+		s.OverlayLayout = def.OverlayLayout
+	}
+	if !validOverlayPosition(s.OverlayPosition) {
+		s.OverlayPosition = def.OverlayPosition
+	}
+	if s.OverlayOpacity < 40 {
+		s.OverlayOpacity = 40
+	}
+	if s.OverlayOpacity > 100 {
+		s.OverlayOpacity = 100
+	}
+
 	s.HWiNFOLogPath = strings.TrimSpace(s.HWiNFOLogPath)
 	if s.HWiNFOLogPath != "" {
 		s.HWiNFOLogPath = filepath.Clean(s.HWiNFOLogPath)

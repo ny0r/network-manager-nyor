@@ -233,6 +233,13 @@ func overlayWndProc(hwnd, message, wParam, lParam uintptr) uintptr {
 	return result
 }
 
+func overlayDimensions(d overlayData) (int32, int32) {
+	if d.Layout == "compact" {
+		return 360, 126
+	}
+	return overlayWidth, overlayHeight
+}
+
 func refreshGameOverlay(hwnd uintptr) {
 	if overlayApp == nil {
 		return
@@ -252,7 +259,18 @@ func refreshGameOverlay(hwnd uintptr) {
 		return
 	}
 
-	x, y := overlayPosition(foreground)
+	width, height := overlayDimensions(d)
+	opacity := d.Opacity
+	if opacity < 40 {
+		opacity = 40
+	}
+	if opacity > 100 {
+		opacity = 100
+	}
+	alpha := uintptr(opacity * 255 / 100)
+	pOverlaySetLayeredWindowAttrs.Call(hwnd, 0, alpha, overlayLWAAlpha)
+
+	x, y := overlayPosition(foreground, d.Position, width, height)
 	flags := uintptr(overlaySWPNoActivate)
 	if !overlayVisible {
 		flags |= overlaySWPShowWindow
@@ -260,7 +278,7 @@ func refreshGameOverlay(hwnd uintptr) {
 	pOverlaySetWindowPos.Call(
 		hwnd, ^uintptr(0),
 		uintptr(uint32(x)), uintptr(uint32(y)),
-		overlayWidth, overlayHeight, flags,
+		uintptr(width), uintptr(height), flags,
 	)
 	if !overlayVisible {
 		pOverlayShowWindow.Call(hwnd, overlaySWShowNoActivate)
@@ -290,7 +308,7 @@ func overlayForegroundGameWindow(gamePIDs []uint32) uintptr {
 	return 0
 }
 
-func overlayPosition(foreground uintptr) (int32, int32) {
+func overlayPosition(foreground uintptr, position string, width, height int32) (int32, int32) {
 	var bounds overlayRect
 	monitor, _, _ := pOverlayMonitorFromWindow.Call(foreground, overlayMonitorDefaultNearest)
 	if monitor != 0 {
@@ -300,11 +318,21 @@ func overlayPosition(foreground uintptr) (int32, int32) {
 		}
 	}
 	if bounds.Right <= bounds.Left || bounds.Bottom <= bounds.Top {
-		width, _, _ := pOverlayGetSystemMetrics.Call(overlaySMCXScreen)
-		height, _, _ := pOverlayGetSystemMetrics.Call(overlaySMCYScreen)
-		bounds = overlayRect{Left: 0, Top: 0, Right: int32(width), Bottom: int32(height)}
+		screenWidth, _, _ := pOverlayGetSystemMetrics.Call(overlaySMCXScreen)
+		screenHeight, _, _ := pOverlayGetSystemMetrics.Call(overlaySMCYScreen)
+		bounds = overlayRect{Left: 0, Top: 0, Right: int32(screenWidth), Bottom: int32(screenHeight)}
 	}
-	return bounds.Right - overlayWidth - 22, bounds.Top + 24
+	const marginX, marginY int32 = 22, 24
+	x, y := bounds.Right-width-marginX, bounds.Top+marginY
+	switch position {
+	case "top-left":
+		x = bounds.Left + marginX
+	case "bottom-right":
+		y = bounds.Bottom - height - marginY
+	case "bottom-left":
+		x, y = bounds.Left+marginX, bounds.Bottom-height-marginY
+	}
+	return x, y
 }
 
 func paintGameOverlay(hwnd uintptr) {
@@ -319,8 +347,8 @@ func paintGameOverlay(hwnd uintptr) {
 	if overlayApp != nil {
 		d = overlayApp.OverlaySnapshot()
 	}
-
-	full := overlayRect{Left: 0, Top: 0, Right: overlayWidth, Bottom: overlayHeight}
+	width, height := overlayDimensions(d)
+	full := overlayRect{Left: 0, Top: 0, Right: width, Bottom: height}
 	background := createOverlayBrush(overlayRGB(12, 15, 19))
 	border := createOverlayBrush(overlayRGB(48, 58, 68))
 	accent := createOverlayBrush(overlayRGB(255, 145, 0))
@@ -332,9 +360,9 @@ func paintGameOverlay(hwnd uintptr) {
 	defer pOverlayDeleteObject.Call(accent)
 
 	pOverlayFillRect.Call(hdc, uintptr(unsafe.Pointer(&full)), border)
-	inner := overlayRect{Left: 1, Top: 1, Right: overlayWidth - 1, Bottom: overlayHeight - 1}
+	inner := overlayRect{Left: 1, Top: 1, Right: width - 1, Bottom: height - 1}
 	pOverlayFillRect.Call(hdc, uintptr(unsafe.Pointer(&inner)), background)
-	topLine := overlayRect{Left: 1, Top: 1, Right: overlayWidth - 1, Bottom: 4}
+	topLine := overlayRect{Left: 1, Top: 1, Right: width - 1, Bottom: 4}
 	pOverlayFillRect.Call(hdc, uintptr(unsafe.Pointer(&topLine)), accent)
 
 	labelFont := createOverlayFont(12, 600)
@@ -342,7 +370,7 @@ func paintGameOverlay(hwnd uintptr) {
 	valueFont := createOverlayFont(22, 700)
 	stockLabelFont := false
 	if labelFont == 0 {
-		labelFont, _, _ = pOverlayGetStockObject.Call(17) // DEFAULT_GUI_FONT
+		labelFont, _, _ = pOverlayGetStockObject.Call(17)
 		stockLabelFont = true
 	}
 	if mainFont == 0 {
@@ -363,12 +391,8 @@ func paintGameOverlay(hwnd uintptr) {
 		}
 	}()
 
-	headingColor := overlayRGB(255, 145, 0)
-	if !d.Enabled {
-		headingColor = overlayRGB(0, 230, 118)
-	}
-	drawOverlayText(hdc, "NYOR  /  GAME OVERLAY", 16, 10, 250, 20, headingColor, labelFont)
-	drawOverlayText(hdc, "LIVE", 322, 10, 40, 20, overlayRGB(0, 230, 118), labelFont)
+	drawOverlayText(hdc, "NYOR  /  GAME OVERLAY", 16, 10, width-112, 20, overlayRGB(255, 145, 0), labelFont)
+	drawOverlayText(hdc, "LIVE", width-58, 10, 42, 20, overlayRGB(0, 230, 118), labelFont)
 
 	gameLabel := "Waiting for game"
 	if len(d.Games) > 0 {
@@ -377,59 +401,97 @@ func paintGameOverlay(hwnd uintptr) {
 			gameLabel = fmt.Sprintf("%s  +%d", gameLabel, len(d.Games)-1)
 		}
 	}
-	drawOverlayText(hdc, gameLabel, 16, 34, overlayWidth-32, 28, overlayRGB(244, 247, 250), mainFont)
-
-	drawOverlayText(hdc, "DOWNLOAD", 16, 68, 150, 16, overlayRGB(145, 155, 166), labelFont)
-	drawOverlayText(hdc, "UPLOAD", 198, 68, 150, 16, overlayRGB(145, 155, 166), labelFont)
-	drawOverlayText(hdc, fmtRate(d.RxBps), 16, 84, 168, 27, overlayRGB(0, 230, 118), valueFont)
-	drawOverlayText(hdc, fmtRate(d.TxBps), 198, 84, 166, 27, overlayRGB(64, 196, 255), valueFont)
+	drawOverlayText(hdc, gameLabel, 16, 34, width-32, 28, overlayRGB(244, 247, 250), mainFont)
 
 	separatorBrush := createOverlayBrush(overlayRGB(42, 49, 57))
 	defer pOverlayDeleteObject.Call(separatorBrush)
-	separator := overlayRect{Left: 16, Top: 119, Right: overlayWidth - 16, Bottom: 120}
-	pOverlayFillRect.Call(hdc, uintptr(unsafe.Pointer(&separator)), separatorBrush)
 
-	ping := "--"
-	if d.PingHave {
-		if d.PingOK {
-			ping = fmt.Sprintf("%.0f ms", d.PingLast)
-		} else {
-			ping = "LOST"
+	if d.Layout == "compact" {
+		var lines []string
+		if d.ShowNetwork {
+			ping := "--"
+			if d.PingHave {
+				if d.PingOK {
+					ping = fmt.Sprintf("%.0f ms", d.PingLast)
+				} else {
+					ping = "LOST"
+				}
+			}
+			lines = append(lines, fmt.Sprintf("DOWN %s   UP %s   PING %s", fmtRate(d.RxBps), fmtRate(d.TxBps), ping))
 		}
+		if d.ShowHardware {
+			frame := d.Hardware.RTSS
+			fps := "--"
+			if frame.Connected && frame.HaveFPS {
+				fps = fmt.Sprintf("%.0f FPS", frame.FPS)
+			}
+			sensors := d.Hardware.HWiNFO
+			gpu := "--"
+			if sensors.Connected && sensors.HaveGPUTemp {
+				gpu = fmt.Sprintf("%.0f°C", sensors.GPUTempC)
+			}
+			lines = append(lines, fmt.Sprintf("%s   GPU %s", fps, gpu))
+		}
+		if len(lines) == 0 {
+			lines = append(lines, "Overlay metrics are hidden in Settings")
+		}
+		drawOverlayText(hdc, strings.Join(lines, "   ·   "), 16, 75, width-32, 28, overlayRGB(204, 212, 220), labelFont)
+		return
 	}
-	metrics := fmt.Sprintf("PING  %s     JITTER  %.1f ms     LOSS  %.1f%%", ping, d.Jitter, d.Loss)
-	drawOverlayText(hdc, metrics, 16, 128, overlayWidth-32, 18, overlayRGB(204, 212, 220), labelFont)
 
-	separator2 := overlayRect{Left: 16, Top: 151, Right: overlayWidth - 16, Bottom: 152}
-	pOverlayFillRect.Call(hdc, uintptr(unsafe.Pointer(&separator2)), separatorBrush)
+	if d.ShowNetwork {
+		drawOverlayText(hdc, "DOWNLOAD", 16, 68, 150, 16, overlayRGB(145, 155, 166), labelFont)
+		drawOverlayText(hdc, "UPLOAD", 198, 68, 150, 16, overlayRGB(145, 155, 166), labelFont)
+		drawOverlayText(hdc, fmtRate(d.RxBps), 16, 84, 168, 27, overlayRGB(0, 230, 118), valueFont)
+		drawOverlayText(hdc, fmtRate(d.TxBps), 198, 84, 166, 27, overlayRGB(64, 196, 255), valueFont)
 
-	frame := d.Hardware.RTSS
-	fps, frameTime, low := "--", "--", "--"
-	if frame.Connected && frame.HaveFPS {
-		fps = fmt.Sprintf("%.0f", frame.FPS)
-	}
-	if frame.Connected && frame.HaveFrameTime {
-		frameTime = fmt.Sprintf("%.1f ms", frame.FrameTimeMS)
-	}
-	if frame.Connected && frame.HaveOnePercent {
-		low = fmt.Sprintf("%.0f", frame.OnePercentLow)
-	}
-	frameLine := fmt.Sprintf("FPS  %s     FRAME  %s     1%% LOW  %s", fps, frameTime, low)
-	drawOverlayText(hdc, frameLine, 16, 157, overlayWidth-32, 18, overlayRGB(255, 213, 74), labelFont)
+		separator := overlayRect{Left: 16, Top: 119, Right: width - 16, Bottom: 120}
+		pOverlayFillRect.Call(hdc, uintptr(unsafe.Pointer(&separator)), separatorBrush)
 
-	sensors := d.Hardware.HWiNFO
-	cpuTemp, gpuTemp, gpuLoad := "--", "--", "--"
-	if sensors.Connected && sensors.HaveCPUTemp {
-		cpuTemp = fmt.Sprintf("%.0f°C", sensors.CPUTempC)
+		ping := "--"
+		if d.PingHave {
+			if d.PingOK {
+				ping = fmt.Sprintf("%.0f ms", d.PingLast)
+			} else {
+				ping = "LOST"
+			}
+		}
+		metrics := fmt.Sprintf("PING  %s     JITTER  %.1f ms     LOSS  %.1f%%", ping, d.Jitter, d.Loss)
+		drawOverlayText(hdc, metrics, 16, 128, width-32, 18, overlayRGB(204, 212, 220), labelFont)
 	}
-	if sensors.Connected && sensors.HaveGPUTemp {
-		gpuTemp = fmt.Sprintf("%.0f°C", sensors.GPUTempC)
+
+	if d.ShowHardware {
+		separator2 := overlayRect{Left: 16, Top: 151, Right: width - 16, Bottom: 152}
+		pOverlayFillRect.Call(hdc, uintptr(unsafe.Pointer(&separator2)), separatorBrush)
+
+		frame := d.Hardware.RTSS
+		fps, frameTime, low := "--", "--", "--"
+		if frame.Connected && frame.HaveFPS {
+			fps = fmt.Sprintf("%.0f", frame.FPS)
+		}
+		if frame.Connected && frame.HaveFrameTime {
+			frameTime = fmt.Sprintf("%.1f ms", frame.FrameTimeMS)
+		}
+		if frame.Connected && frame.HaveOnePercent {
+			low = fmt.Sprintf("%.0f", frame.OnePercentLow)
+		}
+		frameLine := fmt.Sprintf("FPS  %s     FRAME  %s     1%% LOW  %s", fps, frameTime, low)
+		drawOverlayText(hdc, frameLine, 16, 157, width-32, 18, overlayRGB(255, 213, 74), labelFont)
+
+		sensors := d.Hardware.HWiNFO
+		cpuTemp, gpuTemp, gpuLoad := "--", "--", "--"
+		if sensors.Connected && sensors.HaveCPUTemp {
+			cpuTemp = fmt.Sprintf("%.0f°C", sensors.CPUTempC)
+		}
+		if sensors.Connected && sensors.HaveGPUTemp {
+			gpuTemp = fmt.Sprintf("%.0f°C", sensors.GPUTempC)
+		}
+		if sensors.Connected && sensors.HaveGPUUsage {
+			gpuLoad = fmt.Sprintf("%.0f%%", sensors.GPUUsage)
+		}
+		sensorLine := fmt.Sprintf("CPU  %s     GPU  %s     GPU LOAD  %s", cpuTemp, gpuTemp, gpuLoad)
+		drawOverlayText(hdc, sensorLine, 16, 180, width-32, 18, overlayRGB(204, 212, 220), labelFont)
 	}
-	if sensors.Connected && sensors.HaveGPUUsage {
-		gpuLoad = fmt.Sprintf("%.0f%%", sensors.GPUUsage)
-	}
-	sensorLine := fmt.Sprintf("CPU  %s     GPU  %s     GPU LOAD  %s", cpuTemp, gpuTemp, gpuLoad)
-	drawOverlayText(hdc, sensorLine, 16, 180, overlayWidth-32, 18, overlayRGB(204, 212, 220), labelFont)
 }
 
 func friendlyOverlayGame(exe string) string {

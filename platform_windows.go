@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"log"
@@ -33,6 +34,7 @@ var (
 	pRegQueryValueExW = advapi32.NewProc("RegQueryValueExW")
 	pRegCloseKey      = advapi32.NewProc("RegCloseKey")
 	pGetIfTable       = iphlpapi.NewProc("GetIfTable")
+	pGetIpForwardTable = iphlpapi.NewProc("GetIpForwardTable")
 	pIcmpCreateFile   = iphlpapi.NewProc("IcmpCreateFile")
 	pIcmpSendEcho     = iphlpapi.NewProc("IcmpSendEcho")
 	pMessageBoxW      = user32.NewProc("MessageBoxW")
@@ -180,6 +182,76 @@ func readNetBytes() (uint64, uint64, error) {
 	return netRx, netTx, nil
 }
 
+
+type mibIPForwardRow struct {
+	Dest       uint32
+	Mask       uint32
+	Policy     uint32
+	NextHop    uint32
+	IfIndex    uint32
+	Type       uint32
+	Proto      uint32
+	Age        uint32
+	NextHopAS  uint32
+	Metric1    uint32
+	Metric2    uint32
+	Metric3    uint32
+	Metric4    uint32
+	Metric5    uint32
+}
+
+// defaultGatewayIPv4 returns the lowest-metric IPv4 default route's next hop.
+// The route table is queried infrequently by gatewayPingLoop, not per frame.
+func defaultGatewayIPv4() (net.IP, error) {
+	var size uint32
+	result, _, _ := pGetIpForwardTable.Call(0, uintptr(unsafe.Pointer(&size)), 0)
+	if size < 4 || size > 1<<20 {
+		if result != 0 && result != 122 {
+			return nil, syscall.Errno(result)
+		}
+		return nil, errors.New("IPv4 route table is unavailable")
+	}
+	buffer := make([]byte, size)
+	result, _, _ = pGetIpForwardTable.Call(
+		uintptr(unsafe.Pointer(&buffer[0])),
+		uintptr(unsafe.Pointer(&size)),
+		0,
+	)
+	if result != 0 {
+		return nil, syscall.Errno(result)
+	}
+	if size > uint32(len(buffer)) || size < 4 {
+		return nil, errors.New("IPv4 route table returned an invalid size")
+	}
+	count := binary.LittleEndian.Uint32(buffer[:4])
+	rowSize := unsafe.Sizeof(mibIPForwardRow{})
+	if uint64(4)+uint64(count)*uint64(rowSize) > uint64(size) {
+		return nil, errors.New("IPv4 route table is truncated")
+	}
+
+	var bestIP net.IP
+	bestMetric := ^uint32(0)
+	for i := uint32(0); i < count; i++ {
+		offset := uintptr(4) + uintptr(i)*rowSize
+		row := (*mibIPForwardRow)(unsafe.Pointer(&buffer[offset]))
+		if row.Dest != 0 || row.Mask != 0 || row.NextHop == 0 || row.Type != 4 {
+			continue
+		}
+		if row.Metric1 < bestMetric {
+			nextHop := row.NextHop
+			bestIP = net.IPv4(
+				byte(nextHop), byte(nextHop>>8),
+				byte(nextHop>>16), byte(nextHop>>24),
+			)
+			bestMetric = row.Metric1
+		}
+	}
+	if bestIP == nil {
+		return nil, errors.New("no IPv4 default gateway route was found")
+	}
+	return bestIP, nil
+}
+
 // ---------- ICMP ping (no admin rights needed) ----------
 
 var (
@@ -220,6 +292,25 @@ func pingOnce(ip net.IP, timeout time.Duration) (time.Duration, bool) {
 		return 0, false
 	}
 	return time.Duration(rtt) * time.Millisecond, true
+}
+
+
+func runTraceroute(target string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 14*time.Second)
+	defer cancel()
+
+	command := exec.CommandContext(ctx, "tracert.exe", "-d", "-h", "12", "-w", "350", target)
+	output, err := command.CombinedOutput()
+	if len(output) > 48<<10 {
+		output = output[:48<<10]
+	}
+	if ctx.Err() != nil {
+		return string(output), errors.New("traceroute timed out after 14 seconds")
+	}
+	if err != nil && len(output) == 0 {
+		return "", err
+	}
+	return string(output), nil
 }
 
 // ---------- start with Windows (HKCU Run key) ----------
