@@ -303,6 +303,25 @@ input[type=range]{accent-color:var(--accent);width:180px}
   </div>
   <div class="cols" style="margin-top:14px">
     <div class="card">
+      <h3>Performance alerts <span class="sub" id="performanceAlertCount">All clear</span></h3>
+      <div id="performanceAlertList"><div class="empty">No active alerts. NYOR will show sustained warnings here.</div></div>
+      <div class="sub" style="margin-top:8px">Alerts trigger after a condition lasts for 15 seconds and clear after readings recover for 8 seconds.</div>
+    </div>
+    <div class="card">
+      <h3>Alert thresholds <span class="sub">Configurable</span></h3>
+      <label class="f"><div class="lbl"><b>Enable performance alerts</b><span>Show sustained system, sensor and network warnings</span></div><span class="switch"><input type="checkbox" id="alertEnabled"><i></i></span></label>
+      <label class="f"><div class="lbl"><b>CPU usage</b><span>Alert at or above (%)</span></div><input type="number" id="alertCPU" min="50" max="100" style="width:76px"></label>
+      <label class="f"><div class="lbl"><b>Memory usage</b><span>Alert at or above (%)</span></div><input type="number" id="alertMemory" min="50" max="100" style="width:76px"></label>
+      <label class="f"><div class="lbl"><b>CPU temperature</b><span>Alert at or above (°C · HWiNFO)</span></div><input type="number" id="alertCPUTemp" min="60" max="110" style="width:76px"></label>
+      <label class="f"><div class="lbl"><b>GPU temperature</b><span>Alert at or above (°C · HWiNFO)</span></div><input type="number" id="alertGPUTemp" min="60" max="110" style="width:76px"></label>
+      <label class="f"><div class="lbl"><b>Game FPS</b><span>Alert at or below (FPS · RTSS)</span></div><input type="number" id="alertFPS" min="10" max="120" style="width:76px"></label>
+      <label class="f"><div class="lbl"><b>Internet ping</b><span>Alert average at or above (ms)</span></div><input type="number" id="alertPing" min="20" max="1000" style="width:76px"></label>
+      <label class="f"><div class="lbl"><b>Packet loss</b><span>Alert at or above (%)</span></div><input type="number" id="alertLoss" min="1" max="100" style="width:76px"></label>
+      <div class="sub" style="margin-top:8px">Temperature and FPS alerts stay inactive when HWiNFO or RTSS is unavailable. Internet alerts wait for at least 10 ping samples.</div>
+    </div>
+  </div>
+  <div class="cols" style="margin-top:14px">
+    <div class="card">
       <h3>System performance <span class="sub">Live · every 2 seconds</span></h3>
       <div class="metric-grid">
         <div class="metric-card">
@@ -471,6 +490,13 @@ function render(){
 }
 
 
+function renderPerformanceAlerts(){
+  const alerts=S.performanceAlerts||[];
+  $("#performanceAlertCount").textContent=alerts.length?alerts.length+" active":"All clear";
+  $("#performanceAlertList").innerHTML=alerts.length
+    ?alerts.map(a=>'<div class="health-row"><span>'+esc(a.title)+'</span><b class="badc">'+esc(a.message)+'</b></div>').join("")
+    :'<div class="empty">No active performance alerts.</div>';
+}
 function renderPerformance(){
   const hw=S.hardware||{};
   const rtss=hw.rtss||{};
@@ -489,6 +515,7 @@ function renderPerformance(){
     hwinfo.updatedAt?"HWiNFO updated "+new Date(hwinfo.updatedAt*1000).toLocaleTimeString():""
   ].filter(Boolean).join(" · ")||"No external sensor readings available yet.";
 
+  renderPerformanceAlerts();
   const sys=S.system||{};
   const cpu=sys.haveCPU?sys.cpuPercent.toFixed(0)+"%":"—";
   $("#sysCPU").textContent=cpu;
@@ -682,6 +709,15 @@ function fillSettings(){
   $("#sOverlayHardware").checked=s.overlayShowHardware!==false;
   $("#sPing").value=s.pingTarget;$("#sAutoUpd").checked=s.autoCheckUpdates;$("#sDir").value=s.downloadDir;$("#sUnits").value=units();
   $("#sHwinfoPath").value=s.hwinfoLogPath||"";
+  const a=s.performanceAlerts||{};
+  $("#alertEnabled").checked=a.enabled!==false;
+  $("#alertCPU").value=a.cpuPercent||90;
+  $("#alertMemory").value=a.memoryPercent||90;
+  $("#alertCPUTemp").value=a.cpuTempC||90;
+  $("#alertGPUTemp").value=a.gpuTempC||85;
+  $("#alertFPS").value=a.fpsBelow||45;
+  $("#alertPing").value=a.pingMs||150;
+  $("#alertLoss").value=a.packetLossPercent||3;
 }
 const fmtKB=k=>k>=1024?(k/1024).toFixed(k%1024?1:0)+" MB/s":k+" KB/s";
 
@@ -737,6 +773,21 @@ async function saveSettings(patch){
   try{await api("/api/settings",patch);await tick();toast("Saved")}catch(e){toast(e.message)}
 }
 const bind=(id,ev,fn)=>$(id).addEventListener(ev,fn);
+function savePerformanceAlertSettings(){
+  const current=S.settings.performanceAlerts||{};
+  saveSettings({performanceAlerts:{
+    ...current,
+    enabled:$("#alertEnabled").checked,
+    cpuPercent:Number($("#alertCPU").value),
+    memoryPercent:Number($("#alertMemory").value),
+    cpuTempC:Number($("#alertCPUTemp").value),
+    gpuTempC:Number($("#alertGPUTemp").value),
+    fpsBelow:Number($("#alertFPS").value),
+    pingMs:Number($("#alertPing").value),
+    packetLossPercent:Number($("#alertLoss").value)
+  }});
+}
+["#alertEnabled","#alertCPU","#alertMemory","#alertCPUTemp","#alertGPUTemp","#alertFPS","#alertPing","#alertLoss"].forEach(id=>bind(id,"change",savePerformanceAlertSettings));
 $("#profileGame").addEventListener("change",()=>renderProfiles());
 $("#profileSave").onclick=saveGameProfile;
 $("#profileList").addEventListener("click",e=>{
