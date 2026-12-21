@@ -530,7 +530,7 @@ function sessionMetricText(metric,unit,digits=0){
   return metric.average.toFixed(digits)+unit+" avg · "+metric.minimum.toFixed(digits)+"–"+metric.maximum.toFixed(digits)+unit;
 }
 function sessionLoadDetail(session){
-  const key=session.id+":"+Math.floor((session.lastSampleAt||0)/30);
+  const key=session.id+":"+Math.floor((session.lastSampleAt||0)/30)+":"+session.status+":"+(session.endedAt||0);
   if(selectedGameSessionDetailKey===key)return;
   selectedGameSessionDetailKey=key;
   api("/api/sessions/detail?id="+encodeURIComponent(session.id)).then(detail=>{
@@ -554,7 +554,7 @@ function renderGameSessionDetails(){
     }
     return;
   }
-  const renderKey=session.id+":"+session.lastSampleAt;
+  const renderKey=session.id+":"+session.lastSampleAt+":"+session.status+":"+(session.endedAt||0);
   if(selectedGameSessionDetailRenderKey===renderKey)return;
   selectedGameSessionDetailRenderKey=renderKey;
   const m=session.metrics||{};
