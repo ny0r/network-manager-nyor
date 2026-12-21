@@ -8,7 +8,8 @@ Portable Windows (64-bit) network manager for gamers. Single EXE, AMOLED-black i
 - Live bandwidth, ping, jitter and packet loss
 - Built-in download manager with pause/resume; speed limit or pause while gaming, restored automatically
 - System tray, optional start with Windows, local settings (`NYOR-Data` next to the EXE)
-- Built-in updater (checks this repo's Releases, verifies SHA-256, one click to update)
+- Automatic in-app updates: checks GitHub Releases hourly, verifies SHA-256, installs when games and downloads are idle, then restarts NYOR
+- Automatic GitHub Releases for every app-code update merged into `main` (versioned EXE + SHA-256 asset)
 
 ## Download
 Get `NYOR-Network-Manager.exe` from the [latest release](../../releases/latest). The EXE is unsigned, so Windows SmartScreen may warn: *More info → Run anyway*.
@@ -18,10 +19,18 @@ Requires Go 1.24+ only (standard library, no third-party modules).
 
     ./build.sh 1.1.0
 
-## Releasing an update
-Run `./build.sh X.Y.Z`, then create a GitHub release tagged `vX.Y.Z` and attach **both**
-`NYOR-Network-Manager.exe` and `NYOR-Network-Manager.exe.sha256`. Installed copies detect it
-within 6 hours (or via Settings → Check now). A release missing either file is refused by the app.
+## Automatic updates and releases
+Merge an app-code update into `main`. GitHub Actions runs the Go tests, builds the Windows EXE,
+calculates its SHA-256 checksum, increments the patch version, and publishes a GitHub Release
+with both required assets and generated release notes.
+
+Installed copies check for updates at startup and hourly when **Automatic updates** is enabled.
+A newer release is downloaded and verified inside NYOR, then installed automatically when no
+detected game or NYOR download is active. NYOR restarts itself after installation. Users do not
+need to manually download or replace the EXE.
+
+Use Settings → Check now to check manually. Turn off **Automatic updates** to keep manual control.
+A release missing either the EXE or its checksum is refused by the updater.
 
 The game overlay is a separate, click-through Windows window (no game injection or graphics hooks). It follows the foreground detected game and is most reliable in borderless-windowed mode; exclusive fullscreen can prevent third-party overlays from appearing. Press Ctrl+Shift+O to hide or show it while a game is active.
 
