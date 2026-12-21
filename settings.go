@@ -29,6 +29,7 @@ type Settings struct {
 	BoostPriority    bool     `json:"boostPriority"`    // raise game process priority while gaming
 	OverlayEnabled   bool     `json:"overlayEnabled"`   // show the click-through in-game network overlay
 	DownloadDir      string   `json:"downloadDir"`
+	HWiNFOLogPath    string   `json:"hwinfoLogPath"` // optional live sensor CSV selected from HWiNFO
 	AutoCheckUpdates bool     `json:"autoCheckUpdates"`
 }
 
@@ -124,6 +125,13 @@ func (s *Settings) sanitize(def Settings) {
 	s.PingTarget = strings.TrimSpace(s.PingTarget)
 	if s.PingTarget == "" || len(s.PingTarget) > 253 || strings.ContainsAny(s.PingTarget, " /\\\"'") {
 		s.PingTarget = def.PingTarget
+	}
+	s.HWiNFOLogPath = strings.TrimSpace(s.HWiNFOLogPath)
+	if s.HWiNFOLogPath != "" {
+		s.HWiNFOLogPath = filepath.Clean(s.HWiNFOLogPath)
+		if !filepath.IsAbs(s.HWiNFOLogPath) || len(s.HWiNFOLogPath) > 1024 || !strings.EqualFold(filepath.Ext(s.HWiNFOLogPath), ".csv") {
+			s.HWiNFOLogPath = def.HWiNFOLogPath
+		}
 	}
 	s.DownloadDir = strings.TrimSpace(s.DownloadDir)
 	if s.DownloadDir == "" || !filepath.IsAbs(s.DownloadDir) {
