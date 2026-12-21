@@ -4,12 +4,14 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	_ "embed"
+	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -53,6 +55,8 @@ func startServer(app *App) (*Server, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", s.handleIndex)
 	mux.HandleFunc("/api/state", s.api(http.MethodGet, s.handleState))
+	mux.HandleFunc("/api/sessions/detail", s.api(http.MethodGet, s.handleGameSessionDetail))
+	mux.HandleFunc("/api/sessions/export", s.api(http.MethodGet, s.handleGameSessionsExport))
 	mux.HandleFunc("/api/mode", s.api(http.MethodPost, s.handleMode))
 	mux.HandleFunc("/api/settings", s.api(http.MethodPost, s.handleSettings))
 	mux.HandleFunc("/api/processes", s.api(http.MethodGet, s.handleProcesses))
@@ -401,4 +405,95 @@ var systemExe = map[string]bool{
 	"mpcmdrun.exe": true, "trustedinstaller.exe": true, "tiworker.exe": true,
 	"wmiprvse.exe": true, "wmiapsrv.exe": true, "applicationframehost.exe": true,
 	"nyor.exe": true, "nyor-network-manager.exe": true,
+}
+
+
+func (s *Server) handleGameSessionDetail(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.URL.Query().Get("id"))
+	if id == "" || len(id) > 180 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid game session ID"})
+		return
+	}
+	session, ok := s.app.GameSessionDetail(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "game session not found"})
+		return
+	}
+	writeJSON(w, http.StatusOK, session)
+}
+
+func csvFloat(value float64, available bool) string {
+	if !available {
+		return ""
+	}
+	return strconv.FormatFloat(value, 'f', 2, 64)
+}
+
+func (s *Server) handleGameSessionsExport(w http.ResponseWriter, r *http.Request) {
+	s.app.mu.Lock()
+	sessions := cloneGameSessions(s.app.gameSessions)
+	s.app.mu.Unlock()
+
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", "attachment; filename=nyor-game-sessions.csv")
+	w.Header().Set("Cache-Control", "no-store")
+	writer := csv.NewWriter(w)
+	header := []string{
+		"session_id", "game_executable", "status", "started_at_utc", "ended_at_utc",
+		"sample_at_utc", "cpu_percent", "memory_percent", "fps", "frame_time_ms",
+		"one_percent_low", "zero_point_one_low", "internet_ping_ms", "ping_jitter_ms",
+		"packet_loss_percent", "gateway_ping_ms", "gateway_packet_loss_percent",
+		"cpu_temperature_c", "gpu_temperature_c", "gpu_load_percent",
+		"download_bytes_per_second", "upload_bytes_per_second",
+		"active_alerts", "alert_events",
+	}
+	if err := writer.Write(header); err != nil {
+		return
+	}
+
+	formatTime := func(value int64) string {
+		if value <= 0 {
+			return ""
+		}
+		return time.Unix(value, 0).UTC().Format(time.RFC3339)
+	}
+	for _, session := range sessions {
+		started, ended := formatTime(session.StartedAt), formatTime(session.EndedAt)
+		eventsByTime := make(map[int64][]string, len(session.Alerts))
+		for _, alert := range session.Alerts {
+			eventsByTime[alert.At] = append(eventsByTime[alert.At], alert.Key+": "+alert.Message)
+		}
+		if len(session.Samples) == 0 {
+			_ = writer.Write([]string{session.ID, session.GameExe, session.Status, started, ended})
+			continue
+		}
+		for _, sample := range session.Samples {
+			row := []string{
+				session.ID, session.GameExe, session.Status, started, ended,
+				formatTime(sample.At),
+				csvFloat(sample.CPUPercent, sample.HaveCPU),
+				csvFloat(sample.MemoryPercent, sample.HaveMemory),
+				csvFloat(sample.FPS, sample.HaveFPS),
+				csvFloat(sample.FrameTimeMS, sample.HaveFrameTime),
+				csvFloat(sample.OnePercentLow, sample.HaveOnePercentLow),
+				csvFloat(sample.ZeroPointOneLow, sample.HaveZeroPointOneLow),
+				csvFloat(sample.PingMS, sample.HavePing),
+				csvFloat(sample.PingJitterMS, sample.HavePingJitter),
+				csvFloat(sample.PacketLossPercent, sample.HavePacketLoss),
+				csvFloat(sample.GatewayPingMS, sample.HaveGatewayPing),
+				csvFloat(sample.GatewayPacketLossPercent, sample.HaveGatewayPacketLoss),
+				csvFloat(sample.CPUTempC, sample.HaveCPUTemp),
+				csvFloat(sample.GPUTempC, sample.HaveGPUTemp),
+				csvFloat(sample.GPULoadPercent, sample.HaveGPULoad),
+				csvFloat(sample.DownloadBps, true),
+				csvFloat(sample.UploadBps, true),
+				strings.Join(sample.ActiveAlerts, "; "),
+				strings.Join(eventsByTime[sample.At], "; "),
+			}
+			if err := writer.Write(row); err != nil {
+				return
+			}
+		}
+	}
+	writer.Flush()
 }
