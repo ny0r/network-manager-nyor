@@ -218,13 +218,13 @@ func parseHWiNFORow(headers, row []string, cols sensorColumn) hwInfoMetrics {
 		return result
 	}
 	if value, ok := parseSensorNumber(row, cols.cpuTemp, -10, 150); ok {
-		result.CPUtempC, result.HaveCPUTemp = value, true
+		result.CPUTempC, result.HaveCPUTemp = value, true
 	}
 	if value, ok := parseSensorNumber(row, cols.gpuTemp, -10, 150); ok {
 		result.GPUTempC, result.HaveGPUTemp = value, true
 	}
 	if value, ok := parseSensorNumber(row, cols.gpuUsage, 0, 100); ok {
-		result.GPUusage, result.HaveGPUUsage = value, true
+		result.GPUUsage, result.HaveGPUUsage = value, true
 	}
 	result.Connected = result.HaveCPUTemp || result.HaveGPUTemp || result.HaveGPUUsage
 	return result
