@@ -425,7 +425,8 @@ function renderProfiles(){
   }
   const profiles=S.settings.gameProfiles||{};
   const key=select.value;
-  if(!(document.activeElement&&document.activeElement.closest&&document.activeElement.closest("#gameProfileEditor"))){
+  const editingProfileField=["profileAction","profileLimit","profileBoost"].includes(document.activeElement&&document.activeElement.id);
+  if(!editingProfileField){
     const p=profiles[key];
     $("#profileAction").value=p?p.action:S.settings.gamingAction;
     $("#profileLimit").value=p?p.limitKBps:S.settings.gamingLimitKBps;
