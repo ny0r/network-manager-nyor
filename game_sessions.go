@@ -90,6 +90,7 @@ type GameSessionSample struct {
 	PingMS                   float64  `json:"pingMs,omitempty"`
 	HavePing                 bool     `json:"havePing,omitempty"`
 	PingJitterMS             float64  `json:"pingJitterMs,omitempty"`
+	HavePingJitter            bool     `json:"havePingJitter,omitempty"`
 	PacketLossPercent        float64  `json:"packetLossPercent,omitempty"`
 	HavePacketLoss           bool     `json:"havePacketLoss,omitempty"`
 	GatewayPingMS            float64  `json:"gatewayPingMs,omitempty"`
@@ -155,7 +156,7 @@ func appendGameSessionSample(session *GameSession, sample GameSessionSample, act
 	add(&m.OnePercentLow, sample.OnePercentLow, sample.HaveOnePercentLow)
 	add(&m.ZeroPointOneLow, sample.ZeroPointOneLow, sample.HaveZeroPointOneLow)
 	add(&m.PingMS, sample.PingMS, sample.HavePing)
-	add(&m.PingJitterMS, sample.PingJitterMS, sample.HavePing)
+	add(&m.PingJitterMS, sample.PingJitterMS, sample.HavePingJitter)
 	add(&m.PacketLossPercent, sample.PacketLossPercent, sample.HavePacketLoss)
 	add(&m.GatewayPingMS, sample.GatewayPingMS, sample.HaveGatewayPing)
 	add(&m.GatewayPacketLossPercent, sample.GatewayPacketLossPercent, sample.HaveGatewayPacketLoss)
@@ -405,7 +406,7 @@ func sanitizeSessionSample(s *GameSessionSample) {
 	check(&s.OnePercentLow, &s.HaveOnePercentLow, 0.1, 1000)
 	check(&s.ZeroPointOneLow, &s.HaveZeroPointOneLow, 0.1, 1000)
 	check(&s.PingMS, &s.HavePing, 0, 10000)
-	check(&s.PingJitterMS, &s.HavePing, 0, 10000)
+	check(&s.PingJitterMS, &s.HavePingJitter, 0, 10000)
 	check(&s.PacketLossPercent, &s.HavePacketLoss, 0, 100)
 	check(&s.GatewayPingMS, &s.HaveGatewayPing, 0, 10000)
 	check(&s.GatewayPacketLossPercent, &s.HaveGatewayPacketLoss, 0, 100)
