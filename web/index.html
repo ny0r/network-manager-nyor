@@ -382,6 +382,113 @@ function render(){
   $("#ver").textContent="v"+S.version;$("#dataDir").textContent=S.dataDir;
   renderUpdate();
   fillSettings();
+  renderPerformance();
+  renderProfiles();
+}
+
+
+function renderPerformance(){
+  const sys=S.system||{};
+  const cpu=sys.haveCPU?sys.cpuPercent.toFixed(0)+"%":"—";
+  $("#sysCPU").textContent=cpu;
+  $("#sysCPUBar").style.width=(sys.haveCPU?Math.max(0,Math.min(100,sys.cpuPercent)):0)+"%";
+  const ram=sys.haveMemory?fmtBytes(sys.memoryUsed)+" / "+fmtBytes(sys.memoryTotal):"—";
+  $("#sysRAM").textContent=sys.haveMemory?sys.memoryPercent.toFixed(0)+"%":"—";
+  $("#sysRAMBar").style.width=(sys.haveMemory?Math.max(0,Math.min(100,sys.memoryPercent)):0)+"%";
+  $("#sysRAMMeta").textContent=sys.haveMemory?ram+" physical memory":"Physical RAM in use";
+
+  const sec=S.security||{};
+  const label=v=>v===true?"Enabled":v===false?"Disabled":"Not reported";
+  const cls=v=>v===true?"good":v===false?"badc":"";
+  const av=sec.antivirusEnabled;
+  const rt=sec.realTimeProtectionEnabled;
+  const fw=sec.firewallEnabled;
+  $("#secAV").textContent=label(av);$("#secAV").className=cls(av);
+  $("#secRealtime").textContent=label(rt);$("#secRealtime").className=cls(rt);
+  $("#secFirewall").textContent=label(fw);$("#secFirewall").className=cls(fw);
+  $("#secSignatures").textContent=sec.signatureLastUpdated?new Date(sec.signatureLastUpdated).toLocaleString():"Not reported";
+  $("#secMeta").textContent=sec.checkedAt?"Read-only status · last checked "+new Date(sec.checkedAt*1000).toLocaleString():"Read-only status · waiting for first check";
+  $("#secError").textContent=sec.error||"";
+}
+
+let profileOptionsSig="";
+let profileListSig="";
+function renderProfiles(){
+  const select=$("#profileGame");
+  const names=[...new Set([...(S.games||[]),...(S.settings.customGames||[])])].sort();
+  const sig=names.join("|");
+  if(select.dataset.sig!==sig){
+    const before=select.value;
+    select.dataset.sig=sig;
+    select.innerHTML=names.length?names.map(n=>'<option value="'+esc(n)+'">'+esc(n)+'</option>').join(""):'<option value="">Add a game in Custom games first</option>';
+    if(names.includes(before))select.value=before;
+  }
+  const profiles=S.settings.gameProfiles||{};
+  const key=select.value;
+  if(!(document.activeElement&&document.activeElement.closest&&document.activeElement.closest("#gameProfileEditor"))){
+    const p=profiles[key];
+    $("#profileAction").value=p?p.action:S.settings.gamingAction;
+    $("#profileLimit").value=p?p.limitKBps:S.settings.gamingLimitKBps;
+    $("#profileBoost").checked=p?p.boostPriority:S.settings.boostPriority;
+  }
+  const profileSig=JSON.stringify(profiles);
+  if(profileListSig!==profileSig){
+    profileListSig=profileSig;
+    const keys=Object.keys(profiles).sort();
+    $("#profileList").innerHTML=keys.length?keys.map(name=>{
+      const p=profiles[name];
+      const details=p.action==="pause"?"Pause downloads":("Limit "+fmtKB(p.limitKBps));
+      return '<span class="profile-chip"><b>'+esc(name)+'</b><span class="sub">'+esc(details)+(p.boostPriority?" · Boost":"")+'</span><button title="Remove profile" data-rm-profile="'+esc(name)+'">×</button></span>';
+    }).join(""):'<span class="sub">No per-game profiles configured.</span>';
+  }
+}
+
+async function saveGameProfile(){
+  const exe=$("#profileGame").value.trim().toLowerCase();
+  if(!exe){toast("Add or detect a game first");return}
+  const limit=Math.max(16,Math.min(1000000,Math.round(Number($("#profileLimit").value)||256)));
+  const profiles={...(S.settings.gameProfiles||{})};
+  profiles[exe]={
+    action:$("#profileAction").value,
+    limitKBps:limit,
+    boostPriority:$("#profileBoost").checked
+  };
+  await saveSettings({gameProfiles:profiles});
+}
+
+let systemProcs=[];
+async function loadSystemProcesses(){
+  const list=$("#systemProcessList");
+  list.innerHTML='<div class="empty">Loading running apps…</div>';
+  try{
+    systemProcs=await api("/api/system/processes");
+    drawSystemProcesses();
+  }catch(e){
+    list.innerHTML='<div class="empty">'+esc(e.message||"Could not load processes")+'</div>';
+  }
+}
+function drawSystemProcesses(){
+  const list=$("#systemProcessList");
+  if(!systemProcs.length){
+    list.innerHTML='<div class="empty">No user applications available to manage.</div>';
+    $("#processMeta").textContent="";
+    return;
+  }
+  list.innerHTML=systemProcs.map(p=>{
+    const action=p.canTerminate
+      ?'<button class="btn danger sm" data-end-pid="'+p.pid+'" data-end-name="'+esc(p.name)+'">End task</button>'
+      :'<span class="sub">Protected</span>';
+    return '<div class="proc-row"><div class="proc-name" title="'+esc(p.name)+'">'+esc(p.name)+' <span class="sub">#'+p.pid+'</span></div><div class="proc-meta">'+fmtBytes(p.memoryBytes)+'</div>'+action+'</div>';
+  }).join("");
+  $("#processMeta").textContent=systemProcs.length+" processes shown · sorted by private memory usage · protected Windows and game processes are excluded from End Task";
+}
+async function endBackgroundProcess(pid,name){
+  if(!confirm("End "+name+" (PID "+pid+")? Any unsaved work in this app may be lost."))return;
+  try{
+    await api("/api/system/terminate",{pid:Number(pid),name});
+    toast("End task requested for "+name);
+    await loadSystemProcesses();
+  }catch(e){toast(e.message||"Could not end process")}
 }
 
 function renderUpdate(){
@@ -457,7 +564,9 @@ $("#modeSeg").addEventListener("click",async e=>{const m=e.target.dataset.mode;i
 $("#tabs").addEventListener("click",e=>{const t=e.target.dataset.tab;if(!t)return;
   document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b===e.target));
   document.querySelectorAll(".pane").forEach(p=>p.classList.toggle("on",p.id==="pane-"+t));
-  if(t==="games")loadProcs();});
+  if(t==="games"){loadProcs();renderProfiles()}
+  if(t==="performance")loadSystemProcesses();
+});
 $("#quitBtn").onclick=async()=>{if(confirm("Quit NYOR completely? Network monitoring and game detection will stop.")){try{await api("/api/quit",{})}catch(e){}$("#lost").classList.add("show")}};
 
 async function addDownload(){
@@ -472,6 +581,27 @@ async function saveSettings(patch){
   try{await api("/api/settings",patch);await tick();toast("Saved")}catch(e){toast(e.message)}
 }
 const bind=(id,ev,fn)=>$(id).addEventListener(ev,fn);
+$("#profileGame").addEventListener("change",()=>renderProfiles());
+$("#profileSave").onclick=saveGameProfile;
+$("#profileList").addEventListener("click",e=>{
+  const b=e.target.closest("[data-rm-profile]");
+  if(!b)return;
+  const profiles={...(S.settings.gameProfiles||{})};
+  delete profiles[b.dataset.rmProfile];
+  saveSettings({gameProfiles:profiles});
+});
+$("#processRefresh").onclick=loadSystemProcesses;
+$("#systemProcessList").addEventListener("click",e=>{
+  const b=e.target.closest("[data-end-pid]");
+  if(b)endBackgroundProcess(b.dataset.endPid,b.dataset.endName);
+});
+$("#securityRefresh").onclick=async()=>{
+  $("#securityRefresh").disabled=true;
+  $("#secMeta").textContent="Checking Windows security status…";
+  try{await api("/api/system/security/check",{});toast("Security status refresh requested")}
+  catch(e){toast(e.message)}
+  setTimeout(()=>{$("#securityRefresh").disabled=false;tick()},1500);
+};
 bind("#sAction","change",()=>saveSettings({gamingAction:$("#sAction").value}));
 bind("#sLimit","input",()=>{$("#limVal").textContent="· "+fmtKB(+$("#sLimit").value)});
 bind("#sLimit","change",()=>saveSettings({gamingLimitKBps:+$("#sLimit").value}));
