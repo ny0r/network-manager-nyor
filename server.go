@@ -1,0 +1,247 @@
+package main
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	_ "embed"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+)
+
+//go:embed web/index.html
+var indexHTML []byte
+
+const basePort = 47653
+
+type Server struct {
+	app   *App
+	token string
+	port  int
+	srv   *http.Server
+}
+
+func newToken() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func startServer(app *App) (*Server, error) {
+	var ln net.Listener
+	var err error
+	port := 0
+	for p := basePort; p < basePort+20; p++ {
+		ln, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", p))
+		if err == nil {
+			port = p
+			break
+		}
+	}
+	if ln == nil {
+		if ln, err = net.Listen("tcp", "127.0.0.1:0"); err != nil {
+			return nil, err
+		}
+		port = ln.Addr().(*net.TCPAddr).Port
+	}
+	s := &Server{app: app, token: newToken(), port: port}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", s.handleIndex)
+	mux.HandleFunc("/api/state", s.api(http.MethodGet, s.handleState))
+	mux.HandleFunc("/api/mode", s.api(http.MethodPost, s.handleMode))
+	mux.HandleFunc("/api/settings", s.api(http.MethodPost, s.handleSettings))
+	mux.HandleFunc("/api/processes", s.api(http.MethodGet, s.handleProcesses))
+	mux.HandleFunc("/api/downloads/add", s.api(http.MethodPost, s.handleDLAdd))
+	mux.HandleFunc("/api/downloads/action", s.api(http.MethodPost, s.handleDLAction))
+	mux.HandleFunc("/api/update/check", s.api(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+		go s.app.updater.Check()
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	}))
+	mux.HandleFunc("/api/update/apply", s.api(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
+		s.app.updater.Apply()
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	}))
+	mux.HandleFunc("/api/show", s.api(http.MethodPost, s.handleShow))
+	mux.HandleFunc("/api/quit", s.api(http.MethodPost, s.handleQuit))
+	s.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	go func() { _ = s.srv.Serve(ln) }()
+	return s, nil
+}
+
+func (s *Server) URL() string {
+	return fmt.Sprintf("http://127.0.0.1:%d/?t=%s", s.port, s.token)
+}
+
+func (s *Server) hostOK(r *http.Request) bool {
+	h := strings.ToLower(r.Host)
+	return h == fmt.Sprintf("127.0.0.1:%d", s.port) || h == fmt.Sprintf("localhost:%d", s.port)
+}
+
+func (s *Server) tokenOK(r *http.Request) bool {
+	if t := r.Header.Get("X-NYOR-Token"); t != "" {
+		return subtle.ConstantTimeCompare([]byte(t), []byte(s.token)) == 1
+	}
+	if c, err := r.Cookie("nyor"); err == nil {
+		return subtle.ConstantTimeCompare([]byte(c.Value), []byte(s.token)) == 1
+	}
+	return false
+}
+
+func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" || r.Method != http.MethodGet || !s.hostOK(r) {
+		http.NotFound(w, r)
+		return
+	}
+	q := r.URL.Query().Get("t")
+	if q != "" && subtle.ConstantTimeCompare([]byte(q), []byte(s.token)) == 1 {
+		http.SetCookie(w, &http.Cookie{Name: "nyor", Value: s.token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	} else if !s.tokenOK(r) {
+		http.Error(w, "NYOR Network Manager: open it from the app or tray icon.", http.StatusForbidden)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'")
+	_, _ = w.Write(indexHTML)
+}
+
+func (s *Server) api(method string, h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != method || !s.hostOK(r) || !s.tokenOK(r) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if o := r.Header.Get("Origin"); o != "" && o != "http://"+r.Host {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if method == http.MethodPost {
+			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		h(w, r)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, s.app.Snapshot())
+}
+
+func (s *Server) handleMode(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Mode string `json:"mode"`
+	}
+	if json.NewDecoder(r.Body).Decode(&in) != nil || (in.Mode != "auto" && in.Mode != "gaming" && in.Mode != "normal") {
+		writeJSON(w, 400, map[string]string{"error": "bad mode"})
+		return
+	}
+	s.app.SetMode(in.Mode)
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
+	in := s.app.Settings() // start from current so missing fields keep their value
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeJSON(w, 400, map[string]string{"error": "bad settings"})
+		return
+	}
+	out, err := s.app.UpdateSettings(in)
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) handleProcesses(w http.ResponseWriter, r *http.Request) {
+	seen := map[string]bool{}
+	var names []string
+	for _, p := range listProcesses() {
+		n := strings.ToLower(p.Name)
+		if !seen[n] && strings.HasSuffix(n, ".exe") && !systemExe[n] {
+			seen[n] = true
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	writeJSON(w, 200, names)
+}
+
+func (s *Server) handleDLAdd(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		URL string `json:"url"`
+	}
+	if json.NewDecoder(r.Body).Decode(&in) != nil {
+		writeJSON(w, 400, map[string]string{"error": "bad request"})
+		return
+	}
+	d, err := s.app.dm.Add(in.URL)
+	if err != nil {
+		writeJSON(w, 400, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, 200, d)
+}
+
+func (s *Server) handleDLAction(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID     string `json:"id"`
+		Action string `json:"action"`
+	}
+	if json.NewDecoder(r.Body).Decode(&in) != nil {
+		writeJSON(w, 400, map[string]string{"error": "bad request"})
+		return
+	}
+	switch in.Action {
+	case "pause":
+		s.app.dm.Pause(in.ID)
+	case "resume":
+		s.app.dm.Resume(in.ID)
+	case "remove":
+		s.app.dm.Remove(in.ID)
+	case "open":
+		if p, ok := s.app.dm.FilePath(in.ID); ok {
+			revealInFolder(p)
+		}
+	default:
+		writeJSON(w, 400, map[string]string{"error": "bad action"})
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleShow(w http.ResponseWriter, r *http.Request) {
+	if s.app.showUI != nil {
+		go s.app.showUI()
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleQuit(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]bool{"ok": true})
+	go func() { time.Sleep(150 * time.Millisecond); s.app.Quit() }()
+}
+
+// Processes that are never games; hidden from the "pick a running app" list.
+var systemExe = map[string]bool{
+	"system": true, "svchost.exe": true, "csrss.exe": true, "wininit.exe": true, "winlogon.exe": true,
+	"services.exe": true, "lsass.exe": true, "smss.exe": true, "dwm.exe": true, "explorer.exe": true,
+	"conhost.exe": true, "fontdrvhost.exe": true, "registry": true, "taskhostw.exe": true,
+	"sihost.exe": true, "ctfmon.exe": true, "runtimebroker.exe": true, "searchhost.exe": true,
+	"startmenuexperiencehost.exe": true, "textinputhost.exe": true, "shellexperiencehost.exe": true,
+	"dllhost.exe": true, "audiodg.exe": true, "spoolsv.exe": true, "wudfhost.exe": true,
+	"msedgewebview2.exe": true, "securityhealthsystray.exe": true, "searchindexer.exe": true,
+	"nyor.exe": true, "nyor-network-manager.exe": true,
+}

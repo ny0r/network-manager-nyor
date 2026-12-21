@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NYOR Network Manager</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23000' stroke='%2300e676' stroke-width='3'/%3E%3Crect x='9' y='17' width='4' height='6' fill='%2300e676'/%3E%3Crect x='14' y='13' width='4' height='10' fill='%2300e676'/%3E%3Crect x='19' y='9' width='4' height='14' fill='%2300e676'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#000; --panel:#0a0a0a; --panel2:#101010; --line:#1c1c1c; --line2:#2a2a2a;
+  --text:#f2f2f2; --muted:#8a8a8a; --accent:#00e676; --accent-dim:#00e67622;
+  --game:#ff9100; --game-dim:#ff910022; --bad:#ff4d4d; --warn:#ffd54a; --info:#40c4ff;
+  --r:14px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:#000;color:var(--text);font:14px/1.45 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+body{min-height:100vh;padding:18px 22px 28px;max-width:1240px;margin:0 auto}
+button,input,select{font:inherit;color:inherit}
+::selection{background:var(--accent);color:#000}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:#222;border-radius:8px}::-webkit-scrollbar-track{background:#000}
+
+header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:16px}
+.brand{display:flex;align-items:center;gap:10px;margin-right:auto}
+.logo{width:34px;height:34px;border-radius:50%;border:2px solid var(--accent);display:grid;place-items:end center;padding-bottom:8px;gap:0;background:#000;transition:border-color .3s}
+.logo svg{display:block}
+body.gaming .logo{border-color:var(--game)}
+.brand h1{margin:0;font-size:17px;font-weight:700;letter-spacing:.3px}
+.brand h1 small{display:block;font-size:11px;font-weight:500;color:var(--muted);letter-spacing:1.5px;text-transform:uppercase}
+.seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:3px}
+.seg button{background:none;border:0;padding:8px 18px;border-radius:9px;color:var(--muted);cursor:pointer;font-weight:600;transition:.15s}
+.seg button:hover{color:var(--text)}
+.seg button.on{background:var(--accent);color:#000}
+.seg button.on[data-mode=gaming]{background:var(--game)}
+.seg button.on[data-mode=normal]{background:#e8e8e8}
+.iconbtn{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;color:var(--muted);cursor:pointer}
+.iconbtn:hover{color:var(--text);border-color:var(--line2)}
+
+.banner{display:flex;align-items:center;gap:12px;padding:14px 18px;border-radius:var(--r);border:1px solid var(--line);background:var(--panel);margin-bottom:14px;transition:.3s}
+.banner .dot{width:10px;height:10px;border-radius:50%;background:var(--accent);box-shadow:0 0 12px var(--accent);flex:none}
+.banner b{font-weight:700}
+.banner span.sub{color:var(--muted)}
+.banner.gaming{border-color:#ff91004a;background:linear-gradient(90deg,#ff91001a,#0a0a0a 60%)}
+.banner.gaming .dot{background:var(--game);box-shadow:0 0 12px var(--game)}
+.banner.upd{border-color:#40c4ff44;background:linear-gradient(90deg,#40c4ff14,#0a0a0a 60%)}
+.banner.restoring{border-color:#40c4ff44}
+.banner.restoring .dot{background:var(--info);box-shadow:0 0 12px var(--info)}
+
+.grid{display:grid;gap:14px}
+.top{grid-template-columns:repeat(12,1fr);margin-bottom:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;min-width:0}
+.card h3{margin:0 0 6px;font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:var(--muted);font-weight:600;display:flex;justify-content:space-between;align-items:center}
+.big{font-size:30px;font-weight:700;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+.big small{font-size:13px;color:var(--muted);font-weight:500;margin-left:4px;letter-spacing:0}
+.c-rx,.c-tx{grid-column:span 6}
+.c-small{grid-column:span 4}
+.sub{color:var(--muted);font-size:12px}
+canvas{width:100%;height:62px;display:block;margin-top:10px}
+.rx .big{color:var(--accent)} .tx .big{color:var(--info)}
+.good{color:var(--accent)} .okc{color:var(--warn)} .badc{color:var(--bad)}
+@media(max-width:900px){.c-rx,.c-tx{grid-column:span 12}.c-small{grid-column:span 12}}
+@media(min-width:901px) and (max-width:1100px){.c-small{grid-column:span 4}}
+
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:10px 16px;color:var(--muted);cursor:pointer;font-weight:600;margin-bottom:-1px}
+.tabs button:hover{color:var(--text)}
+.tabs button.on{color:var(--text);border-color:var(--accent)}
+body.gaming .tabs button.on{border-color:var(--game)}
+.pane{display:none}.pane.on{display:block}
+
+.row{display:flex;gap:10px;align-items:center}
+input[type=text],input[type=number],input[type=url],select{background:#000;border:1px solid var(--line2);border-radius:10px;padding:10px 12px;outline:none;min-width:0}
+input:focus,select:focus{border-color:var(--accent)}
+.grow{flex:1}
+.btn{background:var(--accent);color:#000;border:0;border-radius:10px;padding:10px 18px;font-weight:700;cursor:pointer;white-space:nowrap}
+.btn:hover{filter:brightness(1.1)} .btn:disabled{opacity:.5;cursor:default}
+.btn.ghost{background:var(--panel2);color:var(--text);border:1px solid var(--line2)}
+.btn.sm{padding:6px 12px;font-size:12px;border-radius:8px}
+.btn.danger{background:#1a0000;color:var(--bad);border:1px solid #4a1010}
+.err{color:var(--bad);font-size:12px;margin-top:8px;min-height:16px}
+
+.dl{border:1px solid var(--line);background:var(--panel2);border-radius:12px;padding:12px 14px;margin-top:10px}
+.dl .top2{display:flex;gap:10px;align-items:center}
+.dl .name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.chip{font-size:11px;font-weight:700;padding:2px 9px;border-radius:20px;border:1px solid var(--line2);color:var(--muted);text-transform:uppercase;letter-spacing:.8px}
+.chip.downloading{color:var(--accent);border-color:#00e67644;background:var(--accent-dim)}
+.chip.throttled{color:var(--game);border-color:#ff910055;background:var(--game-dim)}
+.chip.done{color:var(--info);border-color:#40c4ff44}
+.chip.error{color:var(--bad);border-color:#ff4d4d55}
+.bar{height:6px;background:#1a1a1a;border-radius:6px;margin:10px 0 7px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent);border-radius:6px;transition:width .5s}
+.bar.thr i{background:var(--game)}
+.bar.ind i{width:35%!important;animation:ind 1.4s infinite ease-in-out}
+@keyframes ind{0%{margin-left:-35%}100%{margin-left:100%}}
+.dl .meta{display:flex;justify-content:space-between;gap:10px;color:var(--muted);font-size:12px;flex-wrap:wrap}
+.dl .acts{display:flex;gap:6px;margin-top:10px}
+.empty{color:var(--muted);text-align:center;padding:30px 10px}
+
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:900px){.cols{grid-template-columns:1fr}}
+.tag{display:inline-flex;align-items:center;gap:6px;background:var(--panel2);border:1px solid var(--line2);border-radius:20px;padding:4px 6px 4px 12px;margin:0 6px 6px 0;font-size:13px}
+.tag.live{border-color:#ff910066;color:var(--game);background:var(--game-dim);padding-right:12px}
+.tag button{background:none;border:0;color:var(--muted);cursor:pointer;font-size:15px;line-height:1;padding:2px 6px;border-radius:50%}
+.tag button:hover{color:var(--bad)}
+.picker{max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:10px;margin-top:10px;background:#000}
+.picker div{padding:8px 12px;cursor:pointer;border-bottom:1px solid #111;display:flex;justify-content:space-between}
+.picker div:hover{background:#111;color:var(--accent)}
+.picker div.has{color:var(--muted);cursor:default}.picker div.has:hover{background:none;color:var(--muted)}
+
+.set{display:grid;gap:18px}
+.set label.f{display:flex;justify-content:space-between;align-items:center;gap:16px}
+.set .lbl b{display:block;font-weight:600}.set .lbl span{color:var(--muted);font-size:12px}
+.switch{position:relative;width:44px;height:24px;flex:none}
+.switch input{opacity:0;width:0;height:0}
+.switch i{position:absolute;inset:0;background:#222;border-radius:24px;cursor:pointer;transition:.2s}
+.switch i:before{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;background:#aaa;border-radius:50%;transition:.2s}
+.switch input:checked+i{background:var(--accent)}.switch input:checked+i:before{transform:translateX(20px);background:#000}
+input[type=range]{accent-color:var(--accent);width:180px}
+.hr{height:1px;background:var(--line)}
+.foot{margin-top:22px;color:#555;font-size:12px;text-align:center}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%) translateY(60px);background:#111;border:1px solid var(--line2);padding:10px 18px;border-radius:12px;opacity:0;transition:.25s;pointer-events:none}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.lost{position:fixed;inset:0;background:#000d;display:none;place-items:center;text-align:center;z-index:9}
+.lost.show{display:grid}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo"><svg width="16" height="14" viewBox="0 0 16 14"><rect x="0" y="8" width="4" height="6" fill="currentColor" style="color:var(--accent)"/><rect x="6" y="4" width="4" height="10" fill="currentColor" style="color:var(--accent)"/><rect x="12" y="0" width="4" height="14" fill="currentColor" style="color:var(--accent)"/></svg></div>
+    <h1>NYOR<small>Network Manager</small></h1>
+  </div>
+  <div class="seg" id="modeSeg">
+    <button data-mode="auto">Auto</button>
+    <button data-mode="gaming">Gaming</button>
+    <button data-mode="normal">Normal</button>
+  </div>
+  <button class="iconbtn" id="quitBtn" title="Stop NYOR completely">Quit app</button>
+</header>
+
+<div class="banner upd" id="upd" style="display:none"><div class="dot" style="background:var(--info);box-shadow:0 0 12px var(--info)"></div>
+  <div style="flex:1;min-width:0"><b id="uTitle"></b> <span class="sub" id="uSub"></span><div class="bar" id="uBar" style="display:none;margin:8px 0 0"><i style="width:0"></i></div></div>
+  <button class="btn sm" id="uBtn">Update now</button></div>
+<div class="banner" id="banner"><div class="dot"></div><div><b id="bTitle">Starting…</b> <span class="sub" id="bSub"></span></div></div>
+
+<section class="grid top">
+  <div class="card c-rx rx"><h3>Download <span id="rxTot"></span></h3><div class="big" id="rx">–</div><canvas id="cRx"></canvas></div>
+  <div class="card c-tx tx"><h3>Upload <span id="txTot"></span></h3><div class="big" id="tx">–</div><canvas id="cTx"></canvas></div>
+  <div class="card c-small"><h3>Ping <span id="pTarget"></span></h3><div class="big" id="ping">–</div><div class="sub" id="pingSub">&nbsp;</div><canvas id="cPing"></canvas></div>
+  <div class="card c-small"><h3>Jitter</h3><div class="big" id="jit">–</div><div class="sub">Average change between pings</div></div>
+  <div class="card c-small"><h3>Packet loss</h3><div class="big" id="loss">–</div><div class="sub">Last <span id="lossN">40</span> pings</div></div>
+</section>
+
+<nav class="tabs" id="tabs">
+  <button data-tab="dl" class="on">Downloads</button>
+  <button data-tab="games">Games</button>
+  <button data-tab="settings">Settings</button>
+</nav>
+
+<section class="pane on" id="pane-dl">
+  <div class="card">
+    <div class="row">
+      <input type="url" id="dlUrl" class="grow" placeholder="Paste a download link (http:// or https://)" autocomplete="off" spellcheck="false">
+      <button class="btn" id="dlAdd">Add download</button>
+    </div>
+    <div class="err" id="dlErr"></div>
+    <div class="sub" id="dlNote"></div>
+    <div id="dlList"></div>
+  </div>
+</section>
+
+<section class="pane" id="pane-games">
+  <div class="cols">
+    <div class="card">
+      <h3>Detected right now</h3>
+      <div id="liveGames"><span class="sub">No games running.</span></div>
+      <div class="hr" style="margin:16px 0"></div>
+      <h3>Custom games</h3>
+      <div id="customGames"></div>
+      <div class="row" style="margin-top:8px">
+        <input type="text" id="gameName" class="grow" placeholder="e.g. mygame.exe" spellcheck="false" autocomplete="off">
+        <button class="btn" id="gameAdd">Add</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Pick from running apps <button class="btn ghost sm" id="procRefresh">Refresh</button></h3>
+      <div class="sub">Start your game, then choose it here so NYOR always recognises it.</div>
+      <input type="text" id="procFilter" placeholder="Filter…" style="width:100%;margin-top:10px" spellcheck="false">
+      <div class="picker" id="procList"><div class="has">Click Refresh</div></div>
+      <div class="sub" style="margin-top:12px"><span id="builtinN"></span> popular games are recognised automatically.</div>
+    </div>
+  </div>
+</section>
+
+<section class="pane" id="pane-settings">
+  <div class="cols">
+    <div class="card set">
+      <h3>While gaming</h3>
+      <label class="f"><div class="lbl"><b>Download behaviour</b><span>What NYOR's download manager does in Gaming mode</span></div>
+        <select id="sAction"><option value="limit">Limit speed</option><option value="pause">Pause downloads</option></select></label>
+      <label class="f" id="limRow"><div class="lbl"><b>Speed limit <span id="limVal"></span></b><span>Leaves bandwidth free for the game</span></div>
+        <input type="range" id="sLimit" min="16" max="5120" step="16"></label>
+      <label class="f"><div class="lbl"><b>Restore speed after</b><span>Seconds to wait after the game closes (Auto mode)</span></div>
+        <input type="number" id="sRestore" min="0" max="300" style="width:90px"></label>
+      <label class="f"><div class="lbl"><b>Boost game priority</b><span>Above-normal CPU priority for the game process</span></div>
+        <span class="switch"><input type="checkbox" id="sBoost"><i></i></span></label>
+    </div>
+    <div class="card set">
+      <h3>General</h3>
+      <label class="f"><div class="lbl"><b>Start with Windows</b><span>Launches hidden in the system tray</span></div>
+        <span class="switch"><input type="checkbox" id="sStartup"><i></i></span></label>
+      <label class="f"><div class="lbl"><b>Ping target</b><span>Host or IP used for ping, jitter and loss</span></div>
+        <input type="text" id="sPing" style="width:170px" spellcheck="false"></label>
+      <label class="f"><div class="lbl"><b>Speed units</b><span>How bandwidth is displayed</span></div>
+        <select id="sUnits"><option value="MB">MB/s</option><option value="Mb">Mbps</option></select></label>
+      <label class="f" style="align-items:flex-start;flex-direction:column"><div class="lbl"><b>Download folder</b></div>
+        <input type="text" id="sDir" style="width:100%" spellcheck="false"></label>
+      <label class="f"><div class="lbl"><b>Automatic update checks</b><span id="updLine">Version</span></div>
+        <span class="row"><button class="btn ghost sm" id="updCheck">Check now</button><span class="switch"><input type="checkbox" id="sAutoUpd"><i></i></span></span></label>
+      <div class="sub">Settings live in <span id="dataDir"></span> next to the app. Delete that folder to reset.</div>
+    </div>
+  </div>
+</section>
+
+<div class="foot">NYOR Network Manager <span id="ver"></span> · runs in the system tray · closing this window does not stop it</div>
+<div class="toast" id="toast"></div>
+<div class="lost" id="lost"><div><b style="font-size:18px">NYOR is not running</b><div class="sub" style="margin-top:6px">Start it again from the EXE. You can close this window.</div></div></div>
+
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const units=()=>localStorage.getItem("units")||"MB";
+let S=null, busy=0, lastSettingsSig="";
+
+async function api(path,body){
+  const r=await fetch(path,{method:body===undefined?"GET":"POST",headers:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body)});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(j.error||("HTTP "+r.status));
+  return j;
+}
+function toast(t){const e=$("#toast");e.textContent=t;e.classList.add("show");clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove("show"),2200)}
+
+function fmtBytes(n){if(n<0)return"?";const u=["B","KB","MB","GB","TB"];let i=0;while(n>=1024&&i<4){n/=1024;i++}return(i<2?n.toFixed(0):n.toFixed(n>=100?0:1))+" "+u[i]}
+function fmtRate(bps){ // returns [value, unit]
+  if(units()==="Mb"){const m=bps*8/1e6;return m>=100?[m.toFixed(0),"Mbps"]:[m.toFixed(1),"Mbps"]}
+  const k=bps/1024; if(k>=1024) return [(k/1024).toFixed(1),"MB/s"]; return [k.toFixed(0),"KB/s"];
+}
+function rateHtml(bps){const[v,u]=fmtRate(bps);return v+"<small>"+u+"</small>"}
+function fmtRateText(bps){const[v,u]=fmtRate(bps);return v+" "+u}
+function fmtEta(s){if(!isFinite(s)||s<0)return"";if(s<60)return Math.ceil(s)+"s";if(s<3600)return Math.floor(s/60)+"m "+Math.ceil(s%60)+"s";return Math.floor(s/3600)+"h "+Math.floor(s%3600/60)+"m"}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function spark(cv,data,color,opts={}){
+  // data values: >=0 sample, -1 lost packet, -2 no data yet
+  const dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;
+  if(cv.width!==w*dpr||cv.height!==h*dpr){cv.width=w*dpr;cv.height=h*dpr}
+  const c=cv.getContext("2d");c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
+  c.strokeStyle="#161616";c.lineWidth=1;
+  for(let i=1;i<4;i++){const y=h*i/4;c.beginPath();c.moveTo(0,y);c.lineTo(w,y);c.stroke()}
+  const first=data.findIndex(v=>v!==-2);if(first<0)return;
+  const max=Math.max(opts.min||1,...data.filter(v=>v>=0))*1.15;
+  const step=w/(data.length-1);
+  const Y=v=>h-(v/max)*(h-4)-2;
+  data.forEach((v,i)=>{if(v===-1){c.fillStyle="#ff4d4d";c.fillRect(i*step-1,0,2,h)}});
+  const pts=data.map((v,i)=>v>=0?[i*step,Y(v)]:null);
+  // area fill (lost samples are bridged so the fill stays one shape)
+  const valid=pts.filter(Boolean);if(!valid.length)return;
+  c.beginPath();c.moveTo(valid[0][0],h);valid.forEach(p=>c.lineTo(p[0],p[1]));c.lineTo(valid[valid.length-1][0],h);c.closePath();
+  const g=c.createLinearGradient(0,0,0,h);g.addColorStop(0,color+"55");g.addColorStop(1,color+"00");c.fillStyle=g;c.fill();
+  c.beginPath();let pen=false;
+  pts.forEach(p=>{if(!p){pen=false;return}if(!pen){c.moveTo(p[0],p[1]);pen=true}else c.lineTo(p[0],p[1])});
+  c.strokeStyle=color;c.lineWidth=1.8;c.lineJoin="round";c.stroke();
+}
+
+function render(){
+  if(!S)return;
+  document.body.classList.toggle("gaming",S.gaming);
+  document.querySelectorAll("#modeSeg button").forEach(b=>b.classList.toggle("on",b.dataset.mode===S.settings.mode));
+  // banner
+  const b=$("#banner");b.className="banner"+(S.gaming?" gaming":"")+(S.restoring?" restoring":"");
+  const lim=S.limitBps;let title,sub="";
+  const limTxt=lim<0?"downloads paused":lim>0?("downloads limited to "+fmtRateText(lim)):"";
+  if(S.restoring){title="Game closed";sub="Restoring full download speed in "+S.restoreIn+"s";b.classList.remove("gaming");b.classList.add("restoring")}
+  else if(S.gaming){title=S.settings.mode==="gaming"?"Gaming mode":"Game detected";sub=(S.games.length?S.games.join(", ")+" · ":"")+limTxt}
+  else{title=S.settings.mode==="normal"?"Normal mode":"Auto mode — no game running";sub="Downloads run at full speed"}
+  $("#bTitle").textContent=title;$("#bSub").textContent=sub?("· "+sub):"";
+  // stats
+  $("#rx").innerHTML=rateHtml(S.rxBps);$("#tx").innerHTML=rateHtml(S.txBps);
+  $("#rxTot").textContent="Session "+fmtBytes(S.rxTotal);$("#txTot").textContent="Session "+fmtBytes(S.txTotal);
+  spark($("#cRx"),S.rxHist,"#00e676");spark($("#cTx"),S.txHist,"#40c4ff");
+  const p=S.ping;$("#pTarget").textContent=p.target;
+  const pc=v=>v<60?"good":v<120?"okc":"badc";
+  if(p.have&&p.avg>0||p.have&&p.loss<100){
+    $("#ping").innerHTML=(p.ok?p.last.toFixed(0):"—")+"<small>ms</small>";$("#ping").className="big "+(p.ok?pc(p.last):"badc");
+    $("#pingSub").textContent="avg "+p.avg.toFixed(0)+" · min "+p.min.toFixed(0)+" · max "+p.max.toFixed(0)+" ms";
+    $("#jit").innerHTML=p.jitter.toFixed(1)+"<small>ms</small>";$("#jit").className="big "+(p.jitter<10?"good":p.jitter<30?"okc":"badc");
+  }else if(p.have){$("#ping").innerHTML="Timeout";$("#ping").className="big badc";$("#pingSub").textContent="No reply from "+p.target;$("#jit").textContent="–"}
+  if(p.have){$("#loss").innerHTML=p.loss.toFixed(p.loss%1?1:0)+"<small>%</small>";$("#loss").className="big "+(p.loss===0?"good":p.loss<5?"okc":"badc")}
+  spark($("#cPing"),p.hist,"#ffd54a",{min:50});
+  // downloads
+  renderDownloads();
+  // games
+  $("#liveGames").innerHTML=S.games.length?S.games.map(g=>'<span class="tag live">🎮 '+esc(g)+'</span>').join(""):'<span class="sub">No games running.</span>';
+  $("#builtinN").textContent=S.builtinCount;
+  const cg=$("#customGames");const sig=S.settings.customGames.join("|");
+  if(cg.dataset.sig!==sig){cg.dataset.sig=sig;cg.innerHTML=S.settings.customGames.length?S.settings.customGames.map(g=>'<span class="tag">'+esc(g)+'<button data-rm="'+esc(g)+'" title="Remove">×</button></span>').join(""):'<span class="sub">None yet.</span>'}
+  $("#ver").textContent="v"+S.version;$("#dataDir").textContent=S.dataDir;
+  renderUpdate();
+  fillSettings();
+}
+
+function renderUpdate(){
+  const u=S.update,box=$("#upd"),bar=$("#uBar"),btn=$("#uBtn");
+  const show=["available","downloading","installing"].includes(u.status)||(u.status==="error"&&u.latest);
+  box.style.display=show?"flex":"none";bar.style.display=u.status==="downloading"?"block":"none";
+  if(show){
+    if(u.status==="available"){$("#uTitle").textContent="Update available: v"+u.latest;$("#uSub").textContent="· you have v"+u.current+(u.notes?" · "+u.notes.split("\n")[0].slice(0,120):"");btn.style.display="";btn.disabled=false;btn.textContent="Update now"}
+    else if(u.status==="downloading"){$("#uTitle").textContent="Downloading v"+u.latest+"…";$("#uSub").textContent=Math.round(u.progress*100)+"%";bar.firstElementChild.style.width=(u.progress*100)+"%";btn.style.display="none"}
+    else if(u.status==="installing"){$("#uTitle").textContent="Installed. Restarting NYOR…";$("#uSub").textContent="";btn.style.display="none"}
+    else{$("#uTitle").textContent="Update failed";$("#uSub").textContent="· "+u.error;btn.style.display="";btn.textContent="Check again";btn.disabled=false;btn.dataset.retry="1"}
+  }
+  const line={checking:"Checking…",uptodate:"You're up to date (v"+u.current+")",error:u.error||"Check failed",available:"v"+u.latest+" is available"}[u.status]||"Version v"+u.current;
+  $("#updLine").textContent=line;
+}
+function renderDownloads(){
+  const el=$("#dlList");const list=S.downloads;
+  const lim=S.limitBps;
+  $("#dlNote").textContent=lim<0?"Downloads are paused while you game. They resume automatically.":lim>0?"Gaming: downloads are limited to "+fmtRateText(lim)+" and return to full speed automatically.":"";
+  if(!list.length){el.innerHTML='<div class="empty">No downloads yet. Paste a link above to start.</div>';return}
+  // keep DOM stable: rebuild only when structure changes
+  el.innerHTML=list.map(d=>{
+    const pct=d.total>0?Math.min(100,d.received*100/d.total):0;
+    const thr=d.status==="downloading"&&lim!==0;
+    let chip=d.status;if(thr)chip=lim<0?"paused by gaming":"throttled";
+    const cls=thr?"throttled":d.status;
+    const eta=d.status==="downloading"&&d.speed>0&&d.total>0?fmtEta((d.total-d.received)/d.speed):"";
+    const left=d.status==="done"?fmtBytes(d.total):fmtBytes(d.received)+(d.total>0?" / "+fmtBytes(d.total):"");
+    const right=d.status==="downloading"?(fmtRateText(d.speed)+(eta?" · "+eta:"")):d.status==="error"?esc(d.error||"Failed"):d.status==="done"?"Completed":"";
+    const bar=d.status==="done"?100:pct;
+    let acts="";
+    if(d.status==="downloading"||d.status==="queued")acts+=act(d.id,"pause","Pause");
+    if(d.status==="paused"||d.status==="error")acts+=act(d.id,"resume",d.status==="error"?"Retry":"Resume");
+    if(d.status==="done")acts+=act(d.id,"open","Show in folder");
+    acts+=act(d.id,"remove",d.status==="done"?"Clear":"Cancel","danger");
+    return '<div class="dl"><div class="top2"><div class="name" title="'+esc(d.url)+'">'+esc(d.fileName)+'</div><span class="chip '+cls+'">'+esc(chip)+'</span></div>'
+      +'<div class="bar'+(thr?" thr":"")+(d.total<=0&&d.status==="downloading"?" ind":"")+'"><i style="width:'+bar+'%"></i></div>'
+      +'<div class="meta"><span>'+left+(d.total>0&&d.status!=="done"?" · "+pct.toFixed(0)+"%":"")+'</span><span>'+right+'</span></div>'
+      +'<div class="acts">'+acts+'</div></div>';
+  }).join("");
+}
+const act=(id,a,label,k="ghost")=>'<button class="btn sm '+k+'" data-dl="'+id+'" data-act="'+a+'">'+label+'</button>';
+
+function fillSettings(){
+  if(document.activeElement&&document.activeElement.closest&&document.activeElement.closest("#pane-settings"))return; // don't fight the user
+  const s=S.settings;
+  $("#sAction").value=s.gamingAction;$("#sLimit").value=s.gamingLimitKBps;$("#limVal").textContent="· "+fmtKB(s.gamingLimitKBps);
+  $("#limRow").style.display=s.gamingAction==="limit"?"flex":"none";
+  $("#sRestore").value=s.restoreDelaySec;$("#sBoost").checked=s.boostPriority;$("#sStartup").checked=s.startWithWindows;
+  $("#sPing").value=s.pingTarget;$("#sAutoUpd").checked=s.autoCheckUpdates;$("#sDir").value=s.downloadDir;$("#sUnits").value=units();
+}
+const fmtKB=k=>k>=1024?(k/1024).toFixed(k%1024?1:0)+" MB/s":k+" KB/s";
+
+async function tick(){
+  try{S=await api("/api/state")}catch(e){$("#lost").classList.add("show");return}
+  $("#lost").classList.remove("show");
+  try{render()}catch(e){console.error("render:",e)}
+}
+setInterval(tick,1000);tick();
+
+// ---- events ----
+$("#modeSeg").addEventListener("click",async e=>{const m=e.target.dataset.mode;if(!m)return;await api("/api/mode",{mode:m});tick()});
+$("#tabs").addEventListener("click",e=>{const t=e.target.dataset.tab;if(!t)return;
+  document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b===e.target));
+  document.querySelectorAll(".pane").forEach(p=>p.classList.toggle("on",p.id==="pane-"+t));
+  if(t==="games")loadProcs();});
+$("#quitBtn").onclick=async()=>{if(confirm("Quit NYOR completely? Network monitoring and game detection will stop.")){try{await api("/api/quit",{})}catch(e){}$("#lost").classList.add("show")}};
+
+async function addDownload(){
+  const u=$("#dlUrl");$("#dlErr").textContent="";if(!u.value.trim())return;
+  try{await api("/api/downloads/add",{url:u.value});u.value="";tick()}catch(e){$("#dlErr").textContent=e.message}
+}
+$("#dlAdd").onclick=addDownload;$("#dlUrl").addEventListener("keydown",e=>{if(e.key==="Enter")addDownload()});
+$("#dlList").addEventListener("click",async e=>{const b=e.target.closest("button[data-dl]");if(!b)return;
+  await api("/api/downloads/action",{id:b.dataset.dl,action:b.dataset.act});tick()});
+
+async function saveSettings(patch){
+  try{await api("/api/settings",patch);await tick();toast("Saved")}catch(e){toast(e.message)}
+}
+const bind=(id,ev,fn)=>$(id).addEventListener(ev,fn);
+bind("#sAction","change",()=>saveSettings({gamingAction:$("#sAction").value}));
+bind("#sLimit","input",()=>{$("#limVal").textContent="· "+fmtKB(+$("#sLimit").value)});
+bind("#sLimit","change",()=>saveSettings({gamingLimitKBps:+$("#sLimit").value}));
+bind("#sRestore","change",()=>saveSettings({restoreDelaySec:+$("#sRestore").value||0}));
+bind("#sBoost","change",()=>saveSettings({boostPriority:$("#sBoost").checked}));
+bind("#sStartup","change",()=>saveSettings({startWithWindows:$("#sStartup").checked}));
+bind("#sPing","change",()=>saveSettings({pingTarget:$("#sPing").value}));
+bind("#sDir","change",()=>saveSettings({downloadDir:$("#sDir").value}));
+bind("#sUnits","change",()=>{localStorage.setItem("units",$("#sUnits").value);render()});
+document.querySelectorAll("#pane-settings input,#pane-settings select").forEach(i=>i.addEventListener("blur",()=>setTimeout(()=>S&&fillSettings(),50)));
+
+$("#uBtn").onclick=async()=>{const r=$("#uBtn").dataset.retry;$("#uBtn").dataset.retry="";$("#uBtn").disabled=true;try{await api(r?"/api/update/check":"/api/update/apply",{})}catch(e){toast(e.message)}tick()};
+$("#updCheck").onclick=async()=>{await api("/api/update/check",{});toast("Checking for updates…");tick()};
+bind("#sAutoUpd","change",()=>saveSettings({autoCheckUpdates:$("#sAutoUpd").checked}));
+async function addGame(name){
+  if(!name.trim())return;
+  const cur=S.settings.customGames;await saveSettings({customGames:[...cur,name]});
+  $("#gameName").value="";loadProcs();
+}
+$("#gameAdd").onclick=()=>addGame($("#gameName").value);
+$("#gameName").addEventListener("keydown",e=>{if(e.key==="Enter")addGame($("#gameName").value)});
+$("#customGames").addEventListener("click",e=>{const g=e.target.dataset.rm;if(!g)return;saveSettings({customGames:S.settings.customGames.filter(x=>x!==g)})});
+
+let procs=[];
+async function loadProcs(){try{procs=await api("/api/processes");drawProcs()}catch(e){}}
+function drawProcs(){
+  const f=$("#procFilter").value.trim().toLowerCase();const have=new Set(S?S.settings.customGames:[]);
+  const rows=procs.filter(n=>!f||n.includes(f));
+  $("#procList").innerHTML=rows.length?rows.map(n=>have.has(n)?'<div class="has">'+esc(n)+'<span>added</span></div>':'<div data-p="'+esc(n)+'">'+esc(n)+'<span>+ add</span></div>').join(""):'<div class="has">Nothing found</div>';
+}
+$("#procRefresh").onclick=loadProcs;$("#procFilter").addEventListener("input",drawProcs);
+$("#procList").addEventListener("click",e=>{const d=e.target.closest("div[data-p]");if(d)addGame(d.dataset.p)});
+window.addEventListener("resize",()=>S&&render());
+</script>
+</body>
+</html>

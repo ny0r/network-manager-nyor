@@ -1,0 +1,489 @@
+package main
+
+import (
+	"fmt"
+	"log"
+	"math"
+	"net"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	histLen  = 60 // seconds of chart history
+	pingWin  = 40 // samples used for ping stats
+	scanEach = 2 * time.Second
+)
+
+type App struct {
+	mu       sync.Mutex
+	store    *settingsStore
+	set      Settings
+	dataDir  string
+	exePath  string
+	dm       *DownloadManager
+	throttle *Throttle
+	quit     chan struct{}
+	quitOnce sync.Once
+	showUI   func()
+	updater  *Updater
+	restart  bool // relaunch after quitting (set by the updater)
+
+	// game detection
+	gameNames    []string
+	lastGameSeen time.Time
+	boosted      map[uint32]uint32 // pid -> original priority class
+
+	// bandwidth
+	rxBps, txBps     float64
+	rxTotal, txTotal uint64
+	rxHist, txHist   []float64
+
+	// latency
+	pingSamples []float64 // -1 = lost
+	pingHist    []float64
+	pingLast    float64
+	pingOK      bool
+}
+
+func newApp(dataDir, exePath string) *App {
+	def := defaultSettings(dataDir)
+	st := &settingsStore{path: dataDir + "/settings.json", def: def}
+	a := &App{
+		store:    st,
+		set:      st.load(),
+		dataDir:  dataDir,
+		exePath:  exePath,
+		throttle: &Throttle{},
+		quit:     make(chan struct{}),
+		boosted:  map[uint32]uint32{},
+		rxHist:   make([]float64, histLen),
+		txHist:   make([]float64, histLen),
+		pingHist: make([]float64, histLen),
+	}
+	for i := range a.pingHist {
+		a.pingHist[i] = -2 // "no data yet" marker for the chart
+	}
+	a.updater = newUpdater(a)
+	a.set.StartWithWindows = isStartupEnabled() // registry is the source of truth
+	a.dm = newDownloadManager(a.throttle, dataDir, func() string {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.set.DownloadDir
+	})
+	return a
+}
+
+func (a *App) start() {
+	go a.scanLoop()
+	go a.netLoop()
+	go a.pingLoop()
+	go a.updater.loop()
+}
+
+func (a *App) Quit() { a.quitOnce.Do(func() { close(a.quit) }) }
+
+// ---------- modes ----------
+
+// gamingActive reports whether downloads should currently be restricted.
+// Caller must hold a.mu.
+func (a *App) gamingActiveLocked() (active bool, restoring bool, restoreIn int) {
+	switch a.set.Mode {
+	case "gaming":
+		return true, false, 0
+	case "normal":
+		return false, false, 0
+	}
+	if len(a.gameNames) > 0 {
+		return true, false, 0
+	}
+	if !a.lastGameSeen.IsZero() {
+		left := time.Duration(a.set.RestoreDelaySec)*time.Second - time.Since(a.lastGameSeen)
+		if left > 0 {
+			return true, true, int(math.Ceil(left.Seconds()))
+		}
+	}
+	return false, false, 0
+}
+
+func (a *App) applyThrottleLocked() {
+	active, _, _ := a.gamingActiveLocked()
+	var rate int64
+	if active {
+		if a.set.GamingAction == "pause" {
+			rate = -1
+		} else {
+			rate = int64(a.set.GamingLimitKBps) * 1024
+		}
+	}
+	a.throttle.SetRate(rate)
+}
+
+func (a *App) SetMode(m string) {
+	a.mu.Lock()
+	switch m {
+	case "auto", "gaming", "normal":
+		a.set.Mode = m
+	default:
+		a.mu.Unlock()
+		return
+	}
+	a.applyThrottleLocked()
+	s := a.set
+	a.mu.Unlock()
+	if err := a.store.save(s); err != nil {
+		log.Println("save settings:", err)
+	}
+	a.refreshTray()
+}
+
+func (a *App) Mode() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.set.Mode
+}
+
+func (a *App) Settings() Settings {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	s := a.set
+	s.CustomGames = append([]string{}, s.CustomGames...)
+	return s
+}
+
+func (a *App) UpdateSettings(n Settings) (Settings, error) {
+	a.mu.Lock()
+	n.sanitize(a.store.def)
+	prevStartup := a.set.StartWithWindows
+	a.set = n
+	a.applyThrottleLocked()
+	a.mu.Unlock()
+
+	if n.StartWithWindows != prevStartup {
+		if err := setStartup(n.StartWithWindows, a.exePath); err != nil {
+			log.Println("startup toggle:", err)
+			a.mu.Lock()
+			a.set.StartWithWindows = isStartupEnabled()
+			n = a.set
+			a.mu.Unlock()
+		}
+	}
+	err := a.store.save(n)
+	a.refreshTray()
+	return n, err
+}
+
+func (a *App) ToggleStartup() {
+	s := a.Settings()
+	s.StartWithWindows = !s.StartWithWindows
+	_, _ = a.UpdateSettings(s)
+}
+
+// ---------- loops ----------
+
+func (a *App) scanLoop() {
+	t := time.NewTicker(scanEach)
+	defer t.Stop()
+	for {
+		a.scanOnce()
+		select {
+		case <-t.C:
+		case <-a.quit:
+			return
+		}
+	}
+}
+
+func (a *App) scanOnce() {
+	procs := listProcesses()
+	a.mu.Lock()
+	custom := map[string]bool{}
+	for _, g := range a.set.CustomGames {
+		custom[g] = true
+	}
+	found := map[string]bool{}
+	pids := map[uint32]bool{}
+	alive := map[uint32]bool{}
+	for _, p := range procs {
+		alive[p.PID] = true
+		n := strings.ToLower(p.Name)
+		if builtinGames[n] || custom[n] {
+			found[n] = true
+			pids[p.PID] = true
+		}
+	}
+	names := make([]string, 0, len(found))
+	for n := range found {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	changed := fmt.Sprint(names) != fmt.Sprint(a.gameNames)
+	a.gameNames = names
+	if len(names) > 0 {
+		a.lastGameSeen = time.Now()
+	}
+	a.applyThrottleLocked()
+	active, _, _ := a.gamingActiveLocked()
+	want := active && a.set.BoostPriority && len(names) > 0
+
+	// priority boost bookkeeping
+	for pid := range a.boosted {
+		if !alive[pid] {
+			delete(a.boosted, pid)
+		}
+	}
+	var toBoost []uint32
+	var toRestore [][2]uint32
+	if want {
+		for pid := range pids {
+			if _, ok := a.boosted[pid]; !ok {
+				toBoost = append(toBoost, pid)
+			}
+		}
+	} else {
+		for pid, orig := range a.boosted {
+			toRestore = append(toRestore, [2]uint32{pid, orig})
+			delete(a.boosted, pid)
+		}
+	}
+	a.mu.Unlock()
+
+	for _, pid := range toBoost {
+		if orig, ok := boostProcess(pid); ok {
+			a.mu.Lock()
+			a.boosted[pid] = orig
+			a.mu.Unlock()
+		}
+	}
+	for _, r := range toRestore {
+		restoreProcess(r[0], r[1])
+	}
+	if changed {
+		a.refreshTray()
+	}
+}
+
+func (a *App) netLoop() {
+	var lastRx, lastTx uint64
+	var last time.Time
+	primed := false
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-t.C:
+		case <-a.quit:
+			return
+		}
+		rx, tx, err := readNetBytes()
+		now := time.Now()
+		if err != nil {
+			continue
+		}
+		if primed && rx >= lastRx && tx >= lastTx {
+			dt := now.Sub(last).Seconds()
+			if dt > 0 {
+				a.mu.Lock()
+				a.rxBps = float64(rx-lastRx) / dt
+				a.txBps = float64(tx-lastTx) / dt
+				a.rxTotal += rx - lastRx
+				a.txTotal += tx - lastTx
+				a.rxHist = push(a.rxHist, a.rxBps)
+				a.txHist = push(a.txHist, a.txBps)
+				a.mu.Unlock()
+			}
+		}
+		lastRx, lastTx, last, primed = rx, tx, now, true
+	}
+}
+
+func push(h []float64, v float64) []float64 {
+	copy(h, h[1:])
+	h[len(h)-1] = v
+	return h
+}
+
+func (a *App) pingLoop() {
+	var ip net.IP
+	var host string
+	var resolved time.Time
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-t.C:
+		case <-a.quit:
+			return
+		}
+		a.mu.Lock()
+		target := a.set.PingTarget
+		a.mu.Unlock()
+		if ip == nil || host != target || time.Since(resolved) > 5*time.Minute {
+			host = target
+			ip = resolveV4(target)
+			resolved = time.Now()
+			if ip == nil {
+				resolved = time.Now().Add(-4*time.Minute - 30*time.Second) // retry in ~30s
+			}
+		}
+		ms, ok := -1.0, false
+		if ip != nil {
+			if d, good := pingOnce(ip, 1500*time.Millisecond); good {
+				ms, ok = float64(d.Microseconds())/1000.0, true
+			}
+		}
+		a.mu.Lock()
+		a.pingSamples = append(a.pingSamples, ms)
+		if len(a.pingSamples) > pingWin {
+			a.pingSamples = a.pingSamples[1:]
+		}
+		a.pingHist = push(a.pingHist, ms)
+		a.pingLast, a.pingOK = ms, ok
+		a.mu.Unlock()
+	}
+}
+
+func resolveV4(host string) net.IP {
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.To4()
+	}
+	ips, err := net.LookupIP(host)
+	if err != nil {
+		return nil
+	}
+	for _, ip := range ips {
+		if v4 := ip.To4(); v4 != nil {
+			return v4
+		}
+	}
+	return nil
+}
+
+// ---------- snapshot for the UI ----------
+
+type pingStats struct {
+	Last   float64   `json:"last"`
+	OK     bool      `json:"ok"`
+	Avg    float64   `json:"avg"`
+	Min    float64   `json:"min"`
+	Max    float64   `json:"max"`
+	Jitter float64   `json:"jitter"`
+	Loss   float64   `json:"loss"`
+	Hist   []float64 `json:"hist"`
+	Target string    `json:"target"`
+	Have   bool      `json:"have"`
+}
+
+type stateDTO struct {
+	Version   string      `json:"version"`
+	Settings  Settings    `json:"settings"`
+	Gaming    bool        `json:"gaming"`
+	Restoring bool        `json:"restoring"`
+	RestoreIn int         `json:"restoreIn"`
+	Games     []string    `json:"games"`
+	Limit     int64       `json:"limitBps"` // 0 unlimited, -1 paused
+	RxBps     float64     `json:"rxBps"`
+	TxBps     float64     `json:"txBps"`
+	RxTotal   uint64      `json:"rxTotal"`
+	TxTotal   uint64      `json:"txTotal"`
+	RxHist    []float64   `json:"rxHist"`
+	TxHist    []float64   `json:"txHist"`
+	Ping      pingStats   `json:"ping"`
+	Downloads []*DLStatus `json:"downloads"`
+	DataDir   string      `json:"dataDir"`
+	Builtin   int         `json:"builtinCount"`
+	Update    UpdateInfo  `json:"update"`
+}
+
+func (a *App) Snapshot() stateDTO {
+	a.mu.Lock()
+	active, restoring, left := a.gamingActiveLocked()
+	s := a.set
+	s.CustomGames = append([]string{}, s.CustomGames...)
+	d := stateDTO{
+		Version:   version,
+		Settings:  s,
+		Gaming:    active,
+		Restoring: restoring,
+		RestoreIn: left,
+		Games:     append([]string{}, a.gameNames...),
+		RxBps:     a.rxBps,
+		TxBps:     a.txBps,
+		RxTotal:   a.rxTotal,
+		TxTotal:   a.txTotal,
+		RxHist:    append([]float64(nil), a.rxHist...),
+		TxHist:    append([]float64(nil), a.txHist...),
+		DataDir:   a.dataDir,
+		Builtin:   len(builtinGames),
+	}
+	p := pingStats{Last: a.pingLast, OK: a.pingOK, Hist: append([]float64(nil), a.pingHist...), Target: s.PingTarget}
+	var okv []float64
+	lost := 0
+	for _, v := range a.pingSamples {
+		if v < 0 {
+			lost++
+		} else {
+			okv = append(okv, v)
+		}
+	}
+	if n := len(a.pingSamples); n > 0 {
+		p.Have = true
+		p.Loss = float64(lost) * 100 / float64(n)
+	}
+	if len(okv) > 0 {
+		sum, mn, mx := 0.0, okv[0], okv[0]
+		for _, v := range okv {
+			sum += v
+			mn, mx = math.Min(mn, v), math.Max(mx, v)
+		}
+		p.Avg, p.Min, p.Max = sum/float64(len(okv)), mn, mx
+		if len(okv) > 1 {
+			js := 0.0
+			for i := 1; i < len(okv); i++ {
+				js += math.Abs(okv[i] - okv[i-1])
+			}
+			p.Jitter = js / float64(len(okv)-1)
+		}
+	}
+	d.Ping = p
+	a.mu.Unlock()
+	d.Limit = a.throttle.Rate()
+	d.Downloads = a.dm.List()
+	d.Update = a.updater.Info()
+	return d
+}
+
+// tray tooltip text
+func (a *App) trayTip() (string, bool) {
+	a.mu.Lock()
+	active, _, _ := a.gamingActiveLocked()
+	rx, tx, mode := a.rxBps, a.txBps, a.set.Mode
+	games := len(a.gameNames)
+	a.mu.Unlock()
+	state := "Normal"
+	if active {
+		state = "Gaming"
+	}
+	tip := fmt.Sprintf("NYOR - %s (%s)\nDown %s  Up %s", state, mode, fmtRate(rx), fmtRate(tx))
+	if games > 0 {
+		tip += fmt.Sprintf("\n%d game(s) detected", games)
+	}
+	return tip, active
+}
+
+func fmtRate(bps float64) string {
+	switch {
+	case bps >= 1<<20:
+		return fmt.Sprintf("%.1f MB/s", bps/(1<<20))
+	case bps >= 1<<10:
+		return fmt.Sprintf("%.0f KB/s", bps/(1<<10))
+	}
+	return fmt.Sprintf("%.0f B/s", bps)
+}
+
+func (a *App) refreshTray() {
+	tip, active := a.trayTip()
+	updateTray(tip, active)
+}

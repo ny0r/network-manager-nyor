@@ -1,0 +1,154 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+)
+
+// Settings are stored locally in settings.json next to the EXE (portable).
+type Settings struct {
+	Mode             string   `json:"mode"`             // auto | gaming | normal
+	GamingAction     string   `json:"gamingAction"`     // limit | pause
+	GamingLimitKBps  int      `json:"gamingLimitKBps"`  // download cap while gaming
+	RestoreDelaySec  int      `json:"restoreDelaySec"`  // wait after game closes before restoring speed
+	CustomGames      []string `json:"customGames"`      // extra exe names
+	PingTarget       string   `json:"pingTarget"`       // host or IP
+	StartWithWindows bool     `json:"startWithWindows"` // mirrors the Run registry key
+	BoostPriority    bool     `json:"boostPriority"`    // raise game process priority while gaming
+	DownloadDir      string   `json:"downloadDir"`
+	AutoCheckUpdates bool     `json:"autoCheckUpdates"`
+}
+
+func defaultSettings(dataDir string) Settings {
+	home, _ := os.UserHomeDir()
+	dl := filepath.Join(home, "Downloads", "NYOR")
+	if home == "" {
+		dl = filepath.Join(dataDir, "Downloads")
+	}
+	return Settings{
+		Mode:             "auto",
+		GamingAction:     "limit",
+		GamingLimitKBps:  256,
+		RestoreDelaySec:  8,
+		CustomGames:      []string{},
+		PingTarget:       "1.1.1.1",
+		BoostPriority:    true,
+		AutoCheckUpdates: true,
+		DownloadDir:      dl,
+	}
+}
+
+// normalizeExe lowercases and makes sure the name ends in .exe.
+func normalizeExe(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	s = filepath.Base(strings.ReplaceAll(s, "\\", "/"))
+	if s == "" || s == "." || s == "/" {
+		return ""
+	}
+	if !strings.HasSuffix(s, ".exe") {
+		s += ".exe"
+	}
+	if len(s) > 120 {
+		return ""
+	}
+	return s
+}
+
+// sanitize clamps every field to a sane value.
+func (s *Settings) sanitize(def Settings) {
+	switch s.Mode {
+	case "auto", "gaming", "normal":
+	default:
+		s.Mode = "auto"
+	}
+	if s.GamingAction != "limit" && s.GamingAction != "pause" {
+		s.GamingAction = "limit"
+	}
+	if s.GamingLimitKBps < 16 {
+		s.GamingLimitKBps = 16
+	}
+	if s.GamingLimitKBps > 1000000 {
+		s.GamingLimitKBps = 1000000
+	}
+	if s.RestoreDelaySec < 0 {
+		s.RestoreDelaySec = 0
+	}
+	if s.RestoreDelaySec > 300 {
+		s.RestoreDelaySec = 300
+	}
+	seen := map[string]bool{}
+	games := []string{}
+	for _, g := range s.CustomGames {
+		if n := normalizeExe(g); n != "" && !seen[n] {
+			seen[n] = true
+			games = append(games, n)
+		}
+	}
+	sort.Strings(games)
+	s.CustomGames = games
+	s.PingTarget = strings.TrimSpace(s.PingTarget)
+	if s.PingTarget == "" || len(s.PingTarget) > 253 || strings.ContainsAny(s.PingTarget, " /\\\"'") {
+		s.PingTarget = def.PingTarget
+	}
+	s.DownloadDir = strings.TrimSpace(s.DownloadDir)
+	if s.DownloadDir == "" || !filepath.IsAbs(s.DownloadDir) {
+		s.DownloadDir = def.DownloadDir
+	}
+}
+
+type settingsStore struct {
+	mu   sync.Mutex
+	path string
+	def  Settings
+}
+
+func (st *settingsStore) load() Settings {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	s := st.def
+	if b, err := os.ReadFile(st.path); err == nil {
+		_ = json.Unmarshal(b, &s)
+	}
+	s.sanitize(st.def)
+	return s
+}
+
+func (st *settingsStore) save(s Settings) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	b, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := st.path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, st.path)
+}
+
+// pickDataDir prefers a folder next to the EXE (portable); falls back to %APPDATA%.
+func pickDataDir() string {
+	exe, err := os.Executable()
+	if err == nil {
+		dir := filepath.Join(filepath.Dir(exe), "NYOR-Data")
+		if os.MkdirAll(dir, 0o755) == nil {
+			probe := filepath.Join(dir, ".w")
+			if os.WriteFile(probe, []byte("x"), 0o644) == nil {
+				_ = os.Remove(probe)
+				return dir
+			}
+		}
+	}
+	base, err := os.UserConfigDir()
+	if err != nil || base == "" {
+		base = os.TempDir()
+	}
+	dir := filepath.Join(base, "NYOR")
+	_ = os.MkdirAll(dir, 0o755)
+	return dir
+}
