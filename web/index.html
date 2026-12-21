@@ -105,6 +105,29 @@ input:focus,select:focus{border-color:var(--accent)}
 .picker div{padding:8px 12px;cursor:pointer;border-bottom:1px solid #111;display:flex;justify-content:space-between}
 .picker div:hover{background:#111;color:var(--accent)}
 .picker div.has{color:var(--muted);cursor:default}.picker div.has:hover{background:none;color:var(--muted)}
+.metric-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.metric-card{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:14px}
+.metric-label{font-size:11px;color:var(--muted);letter-spacing:1.2px;font-weight:700}
+.metric-card .big{font-size:28px;margin-top:5px}
+.metric-card .bar{margin:10px 0 3px}
+.health-row{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px}
+.health-row:last-child{border-bottom:0}
+.proc-list{display:grid;gap:6px;margin-top:10px;max-height:430px;overflow:auto}
+.proc-row{display:grid;grid-template-columns:minmax(0,1fr) 74px auto;gap:12px;align-items:center;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel2)}
+.proc-row .proc-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.proc-row .proc-meta{font-size:11px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.proc-row button{padding:5px 9px}
+.profile-editor{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:end}
+.profile-field{display:grid;gap:5px;min-width:0}
+.profile-field label{color:var(--muted);font-size:11px;font-weight:600}
+.profile-field select,.profile-field input{width:100%}
+.profile-switch{display:flex;align-items:center;gap:8px;min-height:40px;font-size:12px;color:var(--muted)}
+.profile-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.profile-chip{display:flex;align-items:center;gap:8px;border:1px solid var(--line2);border-radius:9px;background:var(--panel2);padding:6px 8px;font-size:12px}
+.profile-chip button{background:none;border:0;color:var(--muted);cursor:pointer;font-size:15px}
+.profile-chip button:hover{color:var(--bad)}
+@media(max-width:900px){.profile-editor{grid-template-columns:1fr 1fr}.metric-grid{grid-template-columns:1fr}}
+@media(max-width:560px){.profile-editor{grid-template-columns:1fr}.proc-row{grid-template-columns:minmax(0,1fr) auto}.proc-row .proc-meta{display:none}}
 
 .set{display:grid;gap:18px}
 .set label.f{display:flex;justify-content:space-between;align-items:center;gap:16px}
@@ -153,6 +176,7 @@ input[type=range]{accent-color:var(--accent);width:180px}
 <nav class="tabs" id="tabs">
   <button data-tab="dl" class="on">Downloads</button>
   <button data-tab="games">Games</button>
+  <button data-tab="performance">Performance & Health</button>
   <button data-tab="settings">Settings</button>
 </nav>
 
@@ -188,6 +212,56 @@ input[type=range]{accent-color:var(--accent);width:180px}
       <div class="picker" id="procList"><div class="has">Click Refresh</div></div>
       <div class="sub" style="margin-top:12px"><span id="builtinN"></span> popular games are recognised automatically.</div>
     </div>
+  </div>
+  <div class="card" id="gameProfileEditor" style="margin-top:14px">
+    <h3>Per-game profiles</h3>
+    <div class="sub" style="margin-bottom:12px">Override download behavior and process priority for a specific game. Profiles apply automatically when that executable is detected.</div>
+    <div class="profile-editor">
+      <div class="profile-field"><label for="profileGame">Game executable</label><select id="profileGame"><option value="">Add a game in Custom games first</option></select></div>
+      <div class="profile-field"><label for="profileAction">Download behavior</label><select id="profileAction"><option value="limit">Limit speed</option><option value="pause">Pause downloads</option></select></div>
+      <div class="profile-field"><label for="profileLimit">Speed limit (KB/s)</label><input type="number" id="profileLimit" min="16" max="1000000" step="16" value="256"></div>
+      <div class="profile-field"><label>Game priority</label><label class="profile-switch"><input type="checkbox" id="profileBoost"> Boost to Above Normal</label></div>
+    </div>
+    <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn sm" id="profileSave">Save game profile</button></div>
+    <div id="profileList" class="profile-list"><span class="sub">No per-game profiles configured.</span></div>
+  </div>
+</section>
+
+<section class="pane" id="pane-performance">
+  <div class="cols">
+    <div class="card">
+      <h3>System performance <span class="sub">Live · every 2 seconds</span></h3>
+      <div class="metric-grid">
+        <div class="metric-card">
+          <div class="metric-label">CPU USAGE</div>
+          <div class="big" id="sysCPU">—</div>
+          <div class="bar"><i id="sysCPUBar" style="width:0%"></i></div>
+          <div class="sub">Total processor load</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">MEMORY USAGE</div>
+          <div class="big" id="sysRAM">—</div>
+          <div class="bar"><i id="sysRAMBar" style="width:0%"></i></div>
+          <div class="sub" id="sysRAMMeta">Physical RAM in use</div>
+        </div>
+      </div>
+      <div class="sub" style="margin-top:12px">GPU temperature, GPU utilization, CPU temperature and FPS are not reported by Windows' basic system counters. Use a compatible sensor provider such as HWiNFO or RTSS for those readings.</div>
+    </div>
+    <div class="card">
+      <h3>Windows security <button class="btn ghost sm" id="securityRefresh">Refresh</button></h3>
+      <div class="health-row"><span>Microsoft Defender</span><b id="secAV">Checking…</b></div>
+      <div class="health-row"><span>Real-time protection</span><b id="secRealtime">Checking…</b></div>
+      <div class="health-row"><span>Windows Firewall</span><b id="secFirewall">Checking…</b></div>
+      <div class="health-row"><span>Virus signatures</span><b id="secSignatures">—</b></div>
+      <div class="sub" id="secMeta" style="margin-top:10px">Read-only status · checked on startup and every 10 minutes.</div>
+      <div class="sub" id="secError" style="margin-top:5px;color:var(--warn)"></div>
+    </div>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <h3>Background apps <button class="btn ghost sm" id="processRefresh">Refresh list</button></h3>
+    <div class="sub">Review memory use and close selected user applications. NYOR blocks Windows-critical processes and detected games. Unsaved work may be lost when ending an app.</div>
+    <div class="proc-list" id="systemProcessList"><div class="empty">Open this tab and refresh to load running apps.</div></div>
+    <div class="sub" id="processMeta" style="margin-top:10px"></div>
   </div>
 </section>
 
