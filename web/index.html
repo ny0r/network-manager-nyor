@@ -228,7 +228,27 @@ input[type=range]{accent-color:var(--accent);width:180px}
 </section>
 
 <section class="pane" id="pane-performance">
-  <div class="cols">
+  <div class="card">
+    <h3>Gaming hardware sensors <span class="sub">RTSS + HWiNFO</span></h3>
+    <div class="metric-grid">
+      <div class="metric-card"><div class="metric-label">FPS</div><div class="big" id="sensorFPS">—</div><div class="sub">Foreground game</div></div>
+      <div class="metric-card"><div class="metric-label">FRAME TIME</div><div class="big" id="sensorFrameTime">—</div><div class="sub">Milliseconds per frame</div></div>
+      <div class="metric-card"><div class="metric-label">1% LOW</div><div class="big" id="sensorOneLow">—</div><div class="sub">RTSS frame-time statistics</div></div>
+      <div class="metric-card"><div class="metric-label">CPU TEMPERATURE</div><div class="big" id="sensorCPUTemp">—</div><div class="sub">HWiNFO sensor log</div></div>
+      <div class="metric-card"><div class="metric-label">GPU TEMPERATURE</div><div class="big" id="sensorGPUTemp">—</div><div class="sub">HWiNFO sensor log</div></div>
+      <div class="metric-card"><div class="metric-label">GPU LOAD</div><div class="big" id="sensorGPULoad">—</div><div class="sub">HWiNFO sensor log</div></div>
+    </div>
+    <div class="health-row"><span>RTSS connection</span><b id="rtssStatus">Checking…</b></div>
+    <div class="health-row"><span>HWiNFO connection</span><b id="hwinfoStatus">Not configured</b></div>
+    <div class="row" style="margin-top:14px">
+      <input type="text" id="sHwinfoPath" class="grow" placeholder="Select your HWiNFO sensor CSV log" spellcheck="false" autocomplete="off">
+      <button class="btn ghost sm" id="hwinfoBrowse">Browse</button>
+      <button class="btn ghost sm" id="hwinfoClear">Clear</button>
+    </div>
+    <div class="sub" style="margin-top:8px">In HWiNFO, open Sensors and start CSV logging with the green + button. Keep logging active while gaming. NYOR reads the latest complete row only and does not control HWiNFO.</div>
+    <div class="sub" id="sensorDataMeta" style="margin-top:6px">FPS and frame-time data are read from RTSS when the foreground game is supported.</div>
+  </div>
+  <div class="cols" style="margin-top:14px">
     <div class="card">
       <h3>System performance <span class="sub">Live · every 2 seconds</span></h3>
       <div class="metric-grid">
@@ -388,6 +408,23 @@ function render(){
 
 
 function renderPerformance(){
+  const hw=S.hardware||{};
+  const rtss=hw.rtss||{};
+  const hwinfo=hw.hwinfo||{};
+  const fmtSensor=(v,unit,digits=0)=>Number.isFinite(v)?v.toFixed(digits)+unit:"—";
+  $("#sensorFPS").textContent=rtss.connected&&rtss.haveFPS?fmtSensor(rtss.fps,"",0):"—";
+  $("#sensorFrameTime").textContent=rtss.connected&&rtss.haveFrameTime?fmtSensor(rtss.frameTimeMs," ms",2):"—";
+  $("#sensorOneLow").textContent=rtss.connected&&rtss.haveOnePercent?fmtSensor(rtss.onePercentLow,"",0):"—";
+  $("#sensorCPUTemp").textContent=hwinfo.connected&&hwinfo.haveCpuTemp?fmtSensor(hwinfo.cpuTempC,"°C",1):"—";
+  $("#sensorGPUTemp").textContent=hwinfo.connected&&hwinfo.haveGpuTemp?fmtSensor(hwinfo.gpuTempC,"°C",1):"—";
+  $("#sensorGPULoad").textContent=hwinfo.connected&&hwinfo.haveGpuUsage?fmtSensor(hwinfo.gpuUsage,"% ",0):"—";
+  $("#rtssStatus").textContent=rtss.status||"Waiting for RTSS";
+  $("#hwinfoStatus").textContent=hwinfo.status||"Not configured";
+  $("#sensorDataMeta").textContent=[
+    rtss.updatedAt?"RTSS updated "+new Date(rtss.updatedAt*1000).toLocaleTimeString():"",
+    hwinfo.updatedAt?"HWiNFO updated "+new Date(hwinfo.updatedAt*1000).toLocaleTimeString():""
+  ].filter(Boolean).join(" · ")||"No external sensor readings available yet.";
+
   const sys=S.system||{};
   const cpu=sys.haveCPU?sys.cpuPercent.toFixed(0)+"%":"—";
   $("#sysCPU").textContent=cpu;
@@ -543,13 +580,14 @@ function renderDownloads(){
 const act=(id,a,label,k="ghost")=>'<button class="btn sm '+k+'" data-dl="'+id+'" data-act="'+a+'">'+label+'</button>';
 
 function fillSettings(){
-  if(document.activeElement&&document.activeElement.closest&&document.activeElement.closest("#pane-settings"))return; // don't fight the user
+  if(document.activeElement&&document.activeElement.closest&&document.activeElement.closest("#pane-settings,#pane-performance"))return; // don't fight the user
   const s=S.settings;
   $("#sAction").value=s.gamingAction;$("#sLimit").value=s.gamingLimitKBps;$("#limVal").textContent="· "+fmtKB(s.gamingLimitKBps);
   $("#limRow").style.display=s.gamingAction==="limit"?"flex":"none";
   $("#sRestore").value=s.restoreDelaySec;$("#sBoost").checked=s.boostPriority;$("#sStartup").checked=s.startWithWindows;
   $("#sOverlay").checked=!!s.overlayEnabled;
   $("#sPing").value=s.pingTarget;$("#sAutoUpd").checked=s.autoCheckUpdates;$("#sDir").value=s.downloadDir;$("#sUnits").value=units();
+  $("#sHwinfoPath").value=s.hwinfoLogPath||"";
 }
 const fmtKB=k=>k>=1024?(k/1024).toFixed(k%1024?1:0)+" MB/s":k+" KB/s";
 
@@ -596,6 +634,20 @@ $("#systemProcessList").addEventListener("click",e=>{
   const b=e.target.closest("[data-end-pid]");
   if(b)endBackgroundProcess(b.dataset.endPid,b.dataset.endName);
 });
+$("#hwinfoBrowse").onclick=async()=>{
+  const button=$("#hwinfoBrowse");
+  button.disabled=true;
+  try{
+    const result=await api("/api/sensors/hwinfo/browse",{});
+    if(!result.cancelled){await tick();toast("HWiNFO sensor log selected")}
+  }catch(e){toast(e.message||"Could not select HWiNFO CSV log")}
+  button.disabled=false;
+};
+$("#hwinfoClear").onclick=async()=>{
+  $("#sHwinfoPath").value="";
+  await saveSettings({hwinfoLogPath:""});
+};
+bind("#sHwinfoPath","change",()=>saveSettings({hwinfoLogPath:$("#sHwinfoPath").value.trim()}));
 $("#securityRefresh").onclick=async()=>{
   $("#securityRefresh").disabled=true;
   $("#secMeta").textContent="Checking Windows security status…";
