@@ -15,6 +15,7 @@ import (
 const (
 	maxStoredGameSessions  = 30
 	maxGameSessionSamples  = 360 // 30 minutes at one sample every five seconds
+	maxGameSessionTotalSamples = 6000 // keep the persisted JSON file comfortably bounded
 	maxGameSessionAlerts   = 100
 	maxGameSessionAlertKeys = 50
 	maxGameSessionFileSize = 8 << 20
@@ -368,6 +369,23 @@ func sanitizeGameSessionHistory(sessions []GameSession) []GameSession {
 		session.Alerts = alerts
 		sanitizeSessionMetrics(&session.Metrics)
 		out = append(out, session)
+	}
+
+	// Keep the most recent timeline points across all sessions. Older session
+	// summaries and whole-session aggregates remain available after their
+	// detailed sample arrays are trimmed.
+	remaining := maxGameSessionTotalSamples
+	for i := len(out) - 1; i >= 0; i-- {
+		if len(out[i].Samples) > remaining {
+			out[i].Samples = append([]GameSessionSample(nil), out[i].Samples[len(out[i].Samples)-remaining:]...)
+		}
+		remaining -= len(out[i].Samples)
+		if remaining <= 0 {
+			for older := i - 1; older >= 0; older-- {
+				out[older].Samples = nil
+			}
+			break
+		}
 	}
 	return out
 }
