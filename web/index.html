@@ -216,7 +216,7 @@ input[type=range]{accent-color:var(--accent);width:180px}
         <select id="sUnits"><option value="MB">MB/s</option><option value="Mb">Mbps</option></select></label>
       <label class="f" style="align-items:flex-start;flex-direction:column"><div class="lbl"><b>Download folder</b></div>
         <input type="text" id="sDir" style="width:100%" spellcheck="false"></label>
-      <label class="f"><div class="lbl"><b>Automatic update checks</b><span id="updLine">Version</span></div>
+      <label class="f"><div class="lbl"><b>Automatic updates</b><span id="updLine">Checks and installs updates when you're not gaming or downloading</span></div>
         <span class="row"><button class="btn ghost sm" id="updCheck">Check now</button><span class="switch"><input type="checkbox" id="sAutoUpd"><i></i></span></span></label>
       <div class="sub">Settings live in <span id="dataDir"></span> next to the app. Delete that folder to reset.</div>
     </div>
@@ -315,12 +315,19 @@ function renderUpdate(){
   const show=["available","downloading","installing"].includes(u.status)||(u.status==="error"&&u.latest);
   box.style.display=show?"flex":"none";bar.style.display=u.status==="downloading"?"block":"none";
   if(show){
-    if(u.status==="available"){$("#uTitle").textContent="Update available: v"+u.latest;$("#uSub").textContent="· you have v"+u.current+(u.notes?" · "+u.notes.split("\n")[0].slice(0,120):"");btn.style.display="";btn.disabled=false;btn.textContent="Update now"}
+    if(u.status==="available"){
+      $("#uTitle").textContent="Update available: v"+u.latest;
+      $("#uSub").textContent=S.settings.autoCheckUpdates
+        ?"· will install automatically when no game or NYOR download is active"
+        :"· you have v"+u.current+(u.notes?" · "+u.notes.split("\n")[0].slice(0,120):"");
+      btn.style.display=S.settings.autoCheckUpdates?"none":"";
+      btn.disabled=false;btn.textContent="Install now";
+    }
     else if(u.status==="downloading"){$("#uTitle").textContent="Downloading v"+u.latest+"…";$("#uSub").textContent=Math.round(u.progress*100)+"%";bar.firstElementChild.style.width=(u.progress*100)+"%";btn.style.display="none"}
     else if(u.status==="installing"){$("#uTitle").textContent="Installed. Restarting NYOR…";$("#uSub").textContent="";btn.style.display="none"}
     else{$("#uTitle").textContent="Update failed";$("#uSub").textContent="· "+u.error;btn.style.display="";btn.textContent="Check again";btn.disabled=false;btn.dataset.retry="1"}
   }
-  const line={checking:"Checking…",uptodate:"You're up to date (v"+u.current+")",error:u.error||"Check failed",available:"v"+u.latest+" is available"}[u.status]||"Version v"+u.current;
+  const line={checking:"Checking…",uptodate:"You're up to date (v"+u.current+")",error:u.error||"Check failed",available:S.settings.autoCheckUpdates?"v"+u.latest+" will install automatically when idle":"v"+u.latest+" is available"}[u.status]||"Version v"+u.current;
   $("#updLine").textContent=line;
 }
 function renderDownloads(){
