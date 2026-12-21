@@ -7,7 +7,7 @@ Portable Windows (64-bit) network manager for gamers. Single EXE, AMOLED-black i
 - Configurable overlay corners, compact/expanded layouts, opacity and metric visibility, with per-game layout/corner overrides
 - Network Diagnostics with separate auto-detected gateway and Internet ping history, packet loss/jitter summaries, on-demand DNS lookup and bounded Windows traceroute
 - Live CPU and RAM monitoring, configurable sustained performance alerts, read-only Windows Defender/firewall status, and a guarded background-app manager
-- Per-game profiles for NYOR download behavior, process priority and overlay appearance
+- Foreground-aware per-game profiles for NYOR download behavior, process priority and overlay appearance, with deterministic fallback when the active process cannot be identified
 - Auto / Gaming / Normal modes
 - Live bandwidth, ping, jitter and packet loss
 - Built-in download manager with pause/resume; speed limit or pause while gaming, restored automatically
@@ -44,7 +44,7 @@ Network Diagnostics compares the auto-discovered IPv4 default gateway with the c
 
 The Performance & Health tab reads CPU load and physical memory directly from Windows, reports Defender and firewall state without changing security settings, and lists background applications by memory use. End Task is a user-confirmed action; Windows-critical processes, NYOR and configured games are protected. Defender/firewall status is shown as unknown if Windows cannot provide it.
 
-Per-game profiles can override NYOR's own download pause/limit and Above Normal process-priority behavior for selected game executables. FPS, GPU utilization and hardware temperatures are not read by the basic Windows counters; use a supported sensor tool such as RTSS or HWiNFO for those metrics.
+Per-game profiles can override NYOR's own download pause/limit, Above Normal process-priority behavior and overlay layout/corner for selected game executables. NYOR now chooses the profile for the executable that owns the foreground game window, so switching between two detected games (or a game and an emulator) switches profile settings with it. If the foreground process is not one of the detected games or has no profile, NYOR falls back to the first matching profile in sorted executable order. FPS, GPU utilization and hardware temperatures are not read by the basic Windows counters; use a supported sensor tool such as RTSS or HWiNFO for those metrics.
 
 Performance alerts can be configured in Performance & Health. CPU and memory alerts use Windows system counters; CPU/GPU temperature alerts require valid, fresh HWiNFO CSV readings; low-FPS alerts require RTSS FPS data; Internet latency and packet-loss alerts require at least 10 ping samples. Alerts trigger only after 15 seconds beyond a configured threshold and clear after readings recover for 8 seconds. Missing sensors never generate guessed values.
 
