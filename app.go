@@ -288,24 +288,31 @@ func (a *App) scanOnce() {
 	}
 	want := active && boostPriority && len(boostPIDs) > 0
 
-	// priority boost bookkeeping
-	for pid := range a.boosted {
-		if !alive[pid] {
-			delete(a.boosted, pid)
+	// Restore processes that are no longer covered by the selected profile,
+	// including when the foreground game changes but gaming remains active.
+	boostTargets := make(map[uint32]bool, len(boostPIDs))
+	if want {
+		for _, pid := range boostPIDs {
+			boostTargets[pid] = true
 		}
 	}
 	var toBoost []uint32
 	var toRestore [][2]uint32
+	for pid, orig := range a.boosted {
+		if !alive[pid] {
+			delete(a.boosted, pid)
+			continue
+		}
+		if !boostTargets[pid] {
+			toRestore = append(toRestore, [2]uint32{pid, orig})
+			delete(a.boosted, pid)
+		}
+	}
 	if want {
 		for _, pid := range boostPIDs {
 			if _, ok := a.boosted[pid]; !ok {
 				toBoost = append(toBoost, pid)
 			}
-		}
-	} else {
-		for pid, orig := range a.boosted {
-			toRestore = append(toRestore, [2]uint32{pid, orig})
-			delete(a.boosted, pid)
 		}
 	}
 	a.mu.Unlock()
