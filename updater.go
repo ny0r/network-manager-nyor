@@ -379,6 +379,28 @@ func (u *Updater) apply(assetURL, hashURL string, size int64) error {
 	return nil
 }
 
+
+ // cleanupUpdateArtifacts removes only files created beside the installed NYOR
+ // executable by this updater. The old executable is retained during ordinary
+ // launches and is deleted only after the replacement has successfully started.
+func cleanupUpdateArtifacts(exePath string, afterSuccessfulUpdate bool) error {
+	if strings.TrimSpace(exePath) == "" || !filepath.IsAbs(exePath) || !strings.EqualFold(filepath.Ext(exePath), ".exe") {
+		return errors.New("refusing to clean update artifacts for an invalid executable path")
+	}
+
+	candidates := []string{exePath + ".new"}
+	if afterSuccessfulUpdate {
+		candidates = append(candidates, exePath+".old")
+	}
+
+	for _, path := range candidates {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("could not remove obsolete update file %q: %w", filepath.Base(path), err)
+		}
+	}
+	return nil
+}
+
 // loop checks on start-up and every hour when enabled.
 func (u *Updater) loop() {
 	select {
