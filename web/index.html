@@ -208,6 +208,8 @@ input[type=range]{accent-color:var(--accent);width:180px}
       <h3>General</h3>
       <label class="f"><div class="lbl"><b>Start with Windows</b><span>Launches hidden in the system tray</span></div>
         <span class="switch"><input type="checkbox" id="sStartup"><i></i></span></label>
+      <label class="f"><div class="lbl"><b>In-game network overlay</b><span>Click-through live stats · Ctrl+Shift+O to hide or show</span></div>
+        <span class="switch"><input type="checkbox" id="sOverlay"><i></i></span></label>
       <label class="f"><div class="lbl"><b>Ping target</b><span>Host or IP used for ping, jitter and loss</span></div>
         <input type="text" id="sPing" style="width:170px" spellcheck="false"></label>
       <label class="f"><div class="lbl"><b>Speed units</b><span>How bandwidth is displayed</span></div>
@@ -355,6 +357,7 @@ function fillSettings(){
   $("#sAction").value=s.gamingAction;$("#sLimit").value=s.gamingLimitKBps;$("#limVal").textContent="· "+fmtKB(s.gamingLimitKBps);
   $("#limRow").style.display=s.gamingAction==="limit"?"flex":"none";
   $("#sRestore").value=s.restoreDelaySec;$("#sBoost").checked=s.boostPriority;$("#sStartup").checked=s.startWithWindows;
+  $("#sOverlay").checked=!!s.overlayEnabled;
   $("#sPing").value=s.pingTarget;$("#sAutoUpd").checked=s.autoCheckUpdates;$("#sDir").value=s.downloadDir;$("#sUnits").value=units();
 }
 const fmtKB=k=>k>=1024?(k/1024).toFixed(k%1024?1:0)+" MB/s":k+" KB/s";
@@ -392,6 +395,7 @@ bind("#sLimit","change",()=>saveSettings({gamingLimitKBps:+$("#sLimit").value}))
 bind("#sRestore","change",()=>saveSettings({restoreDelaySec:+$("#sRestore").value||0}));
 bind("#sBoost","change",()=>saveSettings({boostPriority:$("#sBoost").checked}));
 bind("#sStartup","change",()=>saveSettings({startWithWindows:$("#sStartup").checked}));
+bind("#sOverlay","change",()=>saveSettings({overlayEnabled:$("#sOverlay").checked}));
 bind("#sPing","change",()=>saveSettings({pingTarget:$("#sPing").value}));
 bind("#sDir","change",()=>saveSettings({downloadDir:$("#sDir").value}));
 bind("#sUnits","change",()=>{localStorage.setItem("units",$("#sUnits").value);render()});
