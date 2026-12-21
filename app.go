@@ -34,6 +34,7 @@ type App struct {
 	// Lightweight system and security health telemetry.
 	system            systemStats
 	security          securityStatus
+	hardware          hardwareMetrics
 	securityRefreshMu sync.Mutex
 
 	// game detection
@@ -89,6 +90,7 @@ func (a *App) start() {
 	go a.updater.loop()
 	go a.systemLoop()
 	go a.securityLoop()
+	go a.sensorLoop()
 	startGameOverlay(a)
 }
 
@@ -453,6 +455,42 @@ func (a *App) systemLoop() {
 	}
 }
 
+
+func (a *App) sensorLoop() {
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+
+	for {
+		settings := a.Settings()
+		var hw hwInfoMetrics
+		if settings.HWiNFOLogPath == "" {
+			hw.Status = "Not configured"
+		} else {
+			var err error
+			hw, err = readHWiNFOCSV(settings.HWiNFOLogPath, time.Now())
+			if err != nil && hw.Status == "" {
+				hw.Status = err.Error()
+			}
+		}
+
+		a.mu.Lock()
+		a.hardware.HWiNFO = hw
+		gamePIDs := append([]uint32(nil), a.gamePIDs...)
+		a.mu.Unlock()
+
+		rtss := readRTSSFrameMetrics(foregroundGamePID(gamePIDs), time.Now())
+		a.mu.Lock()
+		a.hardware.RTSS = rtss
+		a.mu.Unlock()
+
+		select {
+		case <-t.C:
+		case <-a.quit:
+			return
+		}
+	}
+}
+
 func (a *App) securityLoop() {
 	a.RefreshSecurity()
 	t := time.NewTicker(10 * time.Minute)
@@ -508,7 +546,8 @@ type stateDTO struct {
 	ActiveProfile  string         `json:"activeProfile"`
 	Limit          int64          `json:"limitBps"` // 0 unlimited, -1 paused
 	System         systemStats    `json:"system"`
-	Security       securityStatus `json:"security"`
+	Security       securityStatus  `json:"security"`
+	Hardware       hardwareMetrics `json:"hardware"`
 	RxBps     float64     `json:"rxBps"`
 	TxBps     float64     `json:"txBps"`
 	RxTotal   uint64      `json:"rxTotal"`
@@ -548,6 +587,7 @@ func (a *App) Snapshot() stateDTO {
 		Builtin:   len(builtinGames),
 		System:    a.system,
 		Security:  a.security,
+		Hardware:  a.hardware,
 	}
 	if profileName, _, ok := a.activeGameProfileLocked(); ok {
 		d.ActiveProfile = profileName
@@ -601,6 +641,7 @@ type overlayData struct {
 	PingHave bool
 	Jitter   float64
 	Loss     float64
+	Hardware hardwareMetrics
 }
 
 // OverlaySnapshot returns only the small, lock-protected set of values needed
@@ -618,6 +659,7 @@ func (a *App) OverlaySnapshot() overlayData {
 		PingLast: a.pingLast,
 		PingOK:   a.pingOK,
 		PingHave: len(a.pingSamples) > 0,
+		Hardware: a.hardware,
 	}
 
 	var valid []float64

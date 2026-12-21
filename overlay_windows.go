@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	overlayWidth  = 380
-	overlayHeight = 158
+	overlayWidth  = 420
+	overlayHeight = 204
 
 	overlayWSExTopmost     = 0x00000008
 	overlayWSExTransparent = 0x00000020
@@ -399,6 +399,37 @@ func paintGameOverlay(hwnd uintptr) {
 	}
 	metrics := fmt.Sprintf("PING  %s     JITTER  %.1f ms     LOSS  %.1f%%", ping, d.Jitter, d.Loss)
 	drawOverlayText(hdc, metrics, 16, 128, overlayWidth-32, 18, overlayRGB(204, 212, 220), labelFont)
+
+	separator2 := overlayRect{Left: 16, Top: 151, Right: overlayWidth - 16, Bottom: 152}
+	pOverlayFillRect.Call(hdc, uintptr(unsafe.Pointer(&separator2)), separatorBrush)
+
+	frame := d.Hardware.RTSS
+	fps, frameTime, low := "--", "--", "--"
+	if frame.Connected && frame.HaveFPS {
+		fps = fmt.Sprintf("%.0f", frame.FPS)
+	}
+	if frame.Connected && frame.HaveFrameTime {
+		frameTime = fmt.Sprintf("%.1f ms", frame.FrameTimeMS)
+	}
+	if frame.Connected && frame.HaveOnePercent {
+		low = fmt.Sprintf("%.0f", frame.OnePercentLow)
+	}
+	frameLine := fmt.Sprintf("FPS  %s     FRAME  %s     1%% LOW  %s", fps, frameTime, low)
+	drawOverlayText(hdc, frameLine, 16, 157, overlayWidth-32, 18, overlayRGB(255, 213, 74), labelFont)
+
+	sensors := d.Hardware.HWiNFO
+	cpuTemp, gpuTemp, gpuLoad := "--", "--", "--"
+	if sensors.Connected && sensors.HaveCPUTemp {
+		cpuTemp = fmt.Sprintf("%.0f°C", sensors.CPUTempC)
+	}
+	if sensors.Connected && sensors.HaveGPUTemp {
+		gpuTemp = fmt.Sprintf("%.0f°C", sensors.GPUTempC)
+	}
+	if sensors.Connected && sensors.HaveGPUUsage {
+		gpuLoad = fmt.Sprintf("%.0f%%", sensors.GPUUsage)
+	}
+	sensorLine := fmt.Sprintf("CPU  %s     GPU  %s     GPU LOAD  %s", cpuTemp, gpuTemp, gpuLoad)
+	drawOverlayText(hdc, sensorLine, 16, 180, overlayWidth-32, 18, overlayRGB(204, 212, 220), labelFont)
 }
 
 func friendlyOverlayGame(exe string) string {
