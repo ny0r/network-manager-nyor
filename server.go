@@ -184,7 +184,21 @@ func (s *Server) handleProcesses(w http.ResponseWriter, r *http.Request) {
 
 
 func (s *Server) handleSystemProcesses(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, listProcessDetails())
+	s.app.mu.Lock()
+	gamePIDs := make(map[uint32]bool, len(s.app.gamePIDs))
+	for _, pid := range s.app.gamePIDs {
+		gamePIDs[pid] = true
+	}
+	s.app.mu.Unlock()
+
+	processes := listProcessDetails()
+	for i := range processes {
+		name := strings.ToLower(processes[i].Name)
+		if gamePIDs[processes[i].PID] || builtinGames[name] {
+			processes[i].CanTerminate = false
+		}
+	}
+	writeJSON(w, 200, processes)
 }
 
 func (s *Server) handleTerminateProcess(w http.ResponseWriter, r *http.Request) {
@@ -198,7 +212,7 @@ func (s *Server) handleTerminateProcess(w http.ResponseWriter, r *http.Request) 
 	}
 
 	name := strings.ToLower(strings.TrimSpace(in.Name))
-	if isProtectedProcess(name) || name == "nyor.exe" || name == "nyor-network-manager.exe" {
+	if isProtectedProcess(name) || builtinGames[name] || name == "nyor.exe" || name == "nyor-network-manager.exe" {
 		writeJSON(w, 403, map[string]string{"error": "this process is protected"})
 		return
 	}
