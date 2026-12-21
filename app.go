@@ -281,10 +281,12 @@ func (a *App) scanOnce() {
 	a.applyThrottleLocked()
 	active, _, _ := a.gamingActiveLocked()
 	boostPriority := a.set.BoostPriority
-	if _, profile, ok := a.activeGameProfileLocked(); ok {
+	boostPIDs := gamePIDs
+	if profileName, profile, ok := a.activeGameProfileLocked(); ok {
 		boostPriority = profile.BoostPriority
+		boostPIDs = gameProfileProcessIDs(gamePIDs, pidNames, profileName)
 	}
-	want := active && boostPriority && len(names) > 0
+	want := active && boostPriority && len(boostPIDs) > 0
 
 	// priority boost bookkeeping
 	for pid := range a.boosted {
@@ -295,7 +297,7 @@ func (a *App) scanOnce() {
 	var toBoost []uint32
 	var toRestore [][2]uint32
 	if want {
-		for pid := range pids {
+		for _, pid := range boostPIDs {
 			if _, ok := a.boosted[pid]; !ok {
 				toBoost = append(toBoost, pid)
 			}
