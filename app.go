@@ -53,6 +53,12 @@ type App struct {
 	pingHist    []float64
 	pingLast    float64
 	pingOK      bool
+
+	gatewaySamples []float64
+	gatewayHist    []float64
+	gatewayLast    float64
+	gatewayOK      bool
+	gatewayTarget  string
 }
 
 func newApp(dataDir, exePath string) *App {
@@ -68,10 +74,12 @@ func newApp(dataDir, exePath string) *App {
 		boosted:  map[uint32]uint32{},
 		rxHist:   make([]float64, histLen),
 		txHist:   make([]float64, histLen),
-		pingHist: make([]float64, histLen),
+		pingHist:    make([]float64, histLen),
+		gatewayHist: make([]float64, histLen),
 	}
 	for i := range a.pingHist {
 		a.pingHist[i] = -2 // "no data yet" marker for the chart
+		a.gatewayHist[i] = -2
 	}
 	a.updater = newUpdater(a)
 	a.set.StartWithWindows = isStartupEnabled() // registry is the source of truth
@@ -87,6 +95,7 @@ func (a *App) start() {
 	go a.scanLoop()
 	go a.netLoop()
 	go a.pingLoop()
+	go a.gatewayPingLoop()
 	go a.updater.loop()
 	go a.systemLoop()
 	go a.securityLoop()
@@ -388,6 +397,54 @@ func (a *App) pingLoop() {
 	}
 }
 
+
+func (a *App) gatewayPingLoop() {
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+
+	var target string
+	var gatewayIP net.IP
+	var lastDiscovery time.Time
+	for {
+		if gatewayIP == nil || time.Since(lastDiscovery) >= 30*time.Second {
+			ip, err := defaultGatewayIPv4()
+			if err == nil && ip != nil && ip.To4() != nil {
+				gatewayIP = ip.To4()
+				target = gatewayIP.String()
+			} else {
+				gatewayIP = nil
+				target = ""
+			}
+			lastDiscovery = time.Now()
+			a.mu.Lock()
+			a.gatewayTarget = target
+			a.mu.Unlock()
+		}
+
+		ms, ok := -1.0, false
+		if gatewayIP != nil {
+			if elapsed, good := pingOnce(gatewayIP, 700*time.Millisecond); good {
+				ms, ok = float64(elapsed.Microseconds())/1000.0, true
+			}
+		}
+
+		a.mu.Lock()
+		a.gatewaySamples = append(a.gatewaySamples, ms)
+		if len(a.gatewaySamples) > pingWin {
+			a.gatewaySamples = a.gatewaySamples[1:]
+		}
+		a.gatewayHist = push(a.gatewayHist, ms)
+		a.gatewayLast, a.gatewayOK = ms, ok
+		a.mu.Unlock()
+
+		select {
+		case <-ticker.C:
+		case <-a.quit:
+			return
+		}
+	}
+}
+
 func resolveV4(host string) net.IP {
 	if ip := net.ParseIP(host); ip != nil {
 		return ip.To4()
@@ -536,6 +593,41 @@ type pingStats struct {
 	Have   bool      `json:"have"`
 }
 
+
+func calculatePingStats(last float64, ok bool, hist, samples []float64, target string) pingStats {
+	p := pingStats{Last: last, OK: ok, Hist: append([]float64(nil), hist...), Target: target}
+	lost := 0
+	var values []float64
+	for _, sample := range samples {
+		if sample < 0 {
+			lost++
+		} else {
+			values = append(values, sample)
+		}
+	}
+	if len(samples) > 0 {
+		p.Have = true
+		p.Loss = float64(lost) * 100 / float64(len(samples))
+	}
+	if len(values) > 0 {
+		sum, minimum, maximum := 0.0, values[0], values[0]
+		for _, value := range values {
+			sum += value
+			minimum = math.Min(minimum, value)
+			maximum = math.Max(maximum, value)
+		}
+		p.Avg, p.Min, p.Max = sum/float64(len(values)), minimum, maximum
+		if len(values) > 1 {
+			var changes float64
+			for i := 1; i < len(values); i++ {
+				changes += math.Abs(values[i] - values[i-1])
+			}
+			p.Jitter = changes / float64(len(values)-1)
+		}
+	}
+	return p
+}
+
 type stateDTO struct {
 	Version   string      `json:"version"`
 	Settings  Settings    `json:"settings"`
@@ -555,6 +647,7 @@ type stateDTO struct {
 	RxHist    []float64   `json:"rxHist"`
 	TxHist    []float64   `json:"txHist"`
 	Ping      pingStats   `json:"ping"`
+	Gateway   pingStats   `json:"gateway"`
 	Downloads []*DLStatus `json:"downloads"`
 	DataDir   string      `json:"dataDir"`
 	Builtin   int         `json:"builtinCount"`
@@ -592,36 +685,8 @@ func (a *App) Snapshot() stateDTO {
 	if profileName, _, ok := a.activeGameProfileLocked(); ok {
 		d.ActiveProfile = profileName
 	}
-	p := pingStats{Last: a.pingLast, OK: a.pingOK, Hist: append([]float64(nil), a.pingHist...), Target: s.PingTarget}
-	var okv []float64
-	lost := 0
-	for _, v := range a.pingSamples {
-		if v < 0 {
-			lost++
-		} else {
-			okv = append(okv, v)
-		}
-	}
-	if n := len(a.pingSamples); n > 0 {
-		p.Have = true
-		p.Loss = float64(lost) * 100 / float64(n)
-	}
-	if len(okv) > 0 {
-		sum, mn, mx := 0.0, okv[0], okv[0]
-		for _, v := range okv {
-			sum += v
-			mn, mx = math.Min(mn, v), math.Max(mx, v)
-		}
-		p.Avg, p.Min, p.Max = sum/float64(len(okv)), mn, mx
-		if len(okv) > 1 {
-			js := 0.0
-			for i := 1; i < len(okv); i++ {
-				js += math.Abs(okv[i] - okv[i-1])
-			}
-			p.Jitter = js / float64(len(okv)-1)
-		}
-	}
-	d.Ping = p
+	d.Ping = calculatePingStats(a.pingLast, a.pingOK, a.pingHist, a.pingSamples, s.PingTarget)
+	d.Gateway = calculatePingStats(a.gatewayLast, a.gatewayOK, a.gatewayHist, a.gatewaySamples, a.gatewayTarget)
 	a.mu.Unlock()
 	d.Limit = a.throttle.Rate()
 	d.Downloads = a.dm.List()
@@ -631,17 +696,23 @@ func (a *App) Snapshot() stateDTO {
 
 
 type overlayData struct {
-	Enabled  bool
-	Games    []string
-	GamePIDs []uint32
-	RxBps    float64
-	TxBps    float64
-	PingLast float64
-	PingOK   bool
-	PingHave bool
-	Jitter   float64
-	Loss     float64
-	Hardware hardwareMetrics
+	Enabled      bool
+	Games        []string
+	GamePIDs     []uint32
+	RxBps        float64
+	TxBps        float64
+	PingLast     float64
+	PingOK       bool
+	PingHave     bool
+	Jitter       float64
+	Loss         float64
+	Hardware     hardwareMetrics
+	Gateway      pingStats
+	Position     string
+	Layout       string
+	Opacity      int
+	ShowNetwork  bool
+	ShowHardware bool
 }
 
 // OverlaySnapshot returns only the small, lock-protected set of values needed
@@ -658,8 +729,14 @@ func (a *App) OverlaySnapshot() overlayData {
 		TxBps:    a.txBps,
 		PingLast: a.pingLast,
 		PingOK:   a.pingOK,
-		PingHave: len(a.pingSamples) > 0,
-		Hardware: a.hardware,
+		PingHave:     len(a.pingSamples) > 0,
+		Hardware:     a.hardware,
+		Gateway:      calculatePingStats(a.gatewayLast, a.gatewayOK, a.gatewayHist, a.gatewaySamples, a.gatewayTarget),
+		Position:     a.set.OverlayPosition,
+		Layout:       a.set.OverlayLayout,
+		Opacity:      a.set.OverlayOpacity,
+		ShowNetwork:  a.set.OverlayShowNetwork,
+		ShowHardware: a.set.OverlayShowHardware,
 	}
 
 	var valid []float64
@@ -680,6 +757,14 @@ func (a *App) OverlaySnapshot() overlayData {
 			total += math.Abs(valid[i] - valid[i-1])
 		}
 		d.Jitter = total / float64(len(valid)-1)
+	}
+	if _, profile, ok := a.activeGameProfileLocked(); ok {
+		if profile.OverlayPosition != "" {
+			d.Position = profile.OverlayPosition
+		}
+		if profile.OverlayLayout != "" {
+			d.Layout = profile.OverlayLayout
+		}
 	}
 	return d
 }
