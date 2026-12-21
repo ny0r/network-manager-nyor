@@ -59,6 +59,7 @@ func startServer(app *App) (*Server, error) {
 	mux.HandleFunc("/api/system/processes", s.api(http.MethodGet, s.handleSystemProcesses))
 	mux.HandleFunc("/api/system/terminate", s.api(http.MethodPost, s.handleTerminateProcess))
 	mux.HandleFunc("/api/system/security/check", s.api(http.MethodPost, s.handleSecurityCheck))
+	mux.HandleFunc("/api/sensors/hwinfo/browse", s.api(http.MethodPost, s.handleHWiNFOBrowse))
 	mux.HandleFunc("/api/downloads/add", s.api(http.MethodPost, s.handleDLAdd))
 	mux.HandleFunc("/api/downloads/action", s.api(http.MethodPost, s.handleDLAction))
 	mux.HandleFunc("/api/update/check", s.api(http.MethodPost, func(w http.ResponseWriter, r *http.Request) {
@@ -263,6 +264,28 @@ func (s *Server) handleTerminateProcess(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleSecurityCheck(w http.ResponseWriter, r *http.Request) {
 	go s.app.RefreshSecurity()
 	writeJSON(w, http.StatusAccepted, map[string]bool{"ok": true})
+}
+
+
+func (s *Server) handleHWiNFOBrowse(w http.ResponseWriter, r *http.Request) {
+	path, err := browseHWiNFOLog()
+	if err != nil {
+		writeJSON(w, 400, map[string]string{"error": err.Error()})
+		return
+	}
+	if path == "" {
+		writeJSON(w, 200, map[string]any{"cancelled": true})
+		return
+	}
+
+	settings := s.app.Settings()
+	settings.HWiNFOLogPath = path
+	updated, err := s.app.UpdateSettings(settings)
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"path": updated.HWiNFOLogPath, "cancelled": false})
 }
 
 func (s *Server) handleDLAdd(w http.ResponseWriter, r *http.Request) {
