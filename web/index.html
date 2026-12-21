@@ -417,7 +417,7 @@ function renderPerformance(){
   $("#sensorOneLow").textContent=rtss.connected&&rtss.haveOnePercent?fmtSensor(rtss.onePercentLow,"",0):"—";
   $("#sensorCPUTemp").textContent=hwinfo.connected&&hwinfo.haveCpuTemp?fmtSensor(hwinfo.cpuTempC,"°C",1):"—";
   $("#sensorGPUTemp").textContent=hwinfo.connected&&hwinfo.haveGpuTemp?fmtSensor(hwinfo.gpuTempC,"°C",1):"—";
-  $("#sensorGPULoad").textContent=hwinfo.connected&&hwinfo.haveGpuUsage?fmtSensor(hwinfo.gpuUsage,"% ",0):"—";
+  $("#sensorGPULoad").textContent=hwinfo.connected&&hwinfo.haveGpuUsage?fmtSensor(hwinfo.gpuUsage,"%",0):"—";
   $("#rtssStatus").textContent=rtss.status||"Waiting for RTSS";
   $("#hwinfoStatus").textContent=hwinfo.status||"Not configured";
   $("#sensorDataMeta").textContent=[
