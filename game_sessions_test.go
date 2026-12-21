@@ -199,3 +199,86 @@ func TestGameSessionHistoryJSONRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected JSON round trip: %+v", decoded)
 	}
 }
+
+
+func TestCaptureGameSessionSampleDoesNotInventPingOrBandwidth(t *testing.T) {
+	app := &App{
+		set: Settings{PingTarget: "1.1.1.1"},
+		pingSamples: []float64{-1, -1, -1},
+		pingHist: []float64{},
+		gatewaySamples: []float64{-1, -1},
+		rxBps: 1024,
+		txBps: 512,
+	}
+	sample := app.captureGameSessionSampleLocked(time.Unix(100, 0))
+	if sample.HavePing || sample.HavePingJitter {
+		t.Fatalf("100%% loss must not create an RTT or jitter value: %+v", sample)
+	}
+	if !sample.HavePacketLoss || sample.PacketLossPercent != 100 {
+		t.Fatalf("100%% packet loss should remain available: %+v", sample)
+	}
+	if sample.HaveGatewayPing || !sample.HaveGatewayPacketLoss || sample.GatewayPacketLossPercent != 100 {
+		t.Fatalf("gateway loss must be separate from unavailable gateway RTT: %+v", sample)
+	}
+	if sample.HaveBandwidth {
+		t.Fatal("bandwidth should remain unavailable before a valid counter interval")
+	}
+
+	app.haveBandwidth = true
+	sample = app.captureGameSessionSampleLocked(time.Unix(105, 0))
+	if !sample.HaveBandwidth || sample.DownloadBps != 1024 || sample.UploadBps != 512 {
+		t.Fatalf("valid network counter rates were not captured: %+v", sample)
+	}
+}
+
+func TestGameSessionSummariesOmitDetailedSamples(t *testing.T) {
+	sessions := []GameSession{{
+		ID: "summary", GameExe: "dota2.exe", Status: "active",
+		StartedAt: 100, LastSampleAt: 105, SampleCount: 1, AlertCount: 2,
+		Samples: []GameSessionSample{{At: 105, FPS: 120, HaveFPS: true}},
+		Alerts: []GameSessionAlert{{At: 105, Key: "cpu", Message: "High CPU"}},
+		ActiveAlertKeys: []string{"cpu"},
+	}}
+	summaries := cloneGameSessionSummaries(sessions)
+	if len(summaries) != 1 {
+		t.Fatalf("got %d summaries, want 1", len(summaries))
+	}
+	if len(summaries[0].Samples) != 0 || len(summaries[0].Alerts) != 0 || len(summaries[0].ActiveAlertKeys) != 0 {
+		t.Fatalf("summary response included detailed sample data: %+v", summaries[0])
+	}
+	if summaries[0].AlertCount != 2 || summaries[0].SampleCount != 1 {
+		t.Fatalf("summary lost metadata: %+v", summaries[0])
+	}
+	if len(sessions[0].Samples) != 1 || len(sessions[0].Alerts) != 1 {
+		t.Fatal("summarization mutated the stored session")
+	}
+}
+
+func TestGameSessionQuitFinalizesWithoutRecorderRestart(t *testing.T) {
+	store := newGameSessionStore(t.TempDir())
+	started := time.Now().Add(-10 * time.Second)
+	app := &App{
+		quit: make(chan struct{}),
+		gameSessionStore: store,
+		gameSessions: []GameSession{{
+			ID: "active", GameExe: "dota2.exe", Status: "active",
+			StartedAt: started.Unix(), LastSampleAt: started.Unix() + 5,
+		}},
+	}
+	app.Quit()
+	select {
+	case <-app.quit:
+	default:
+		t.Fatal("Quit did not close the app signal")
+	}
+	if got := app.gameSessions[0].Status; got != "stopped" {
+		t.Fatalf("session status after Quit=%q, want stopped", got)
+	}
+	saved, recovered, err := store.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recovered || len(saved) != 1 || saved[0].Status != "stopped" {
+		t.Fatalf("session was not finalized cleanly on disk: recovered=%v sessions=%+v", recovered, saved)
+	}
+}
