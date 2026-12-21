@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"syscall"
 	"time"
+	"strings"
 	"unicode/utf16"
 	"unsafe"
-	"strings"
 )
 
 const (
@@ -159,7 +159,3 @@ func browseHWiNFOLog() (string, error) {
 	return filepath.Clean(path), nil
 }
 
-
-func pathIsCSV(path string) bool {
-	return strings.EqualFold(filepath.Ext(path), ".csv")
-}
