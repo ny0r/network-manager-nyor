@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"os"
+	"strconv"
 	"path/filepath"
 	"testing"
 	"time"
@@ -280,5 +281,38 @@ func TestGameSessionQuitFinalizesWithoutRecorderRestart(t *testing.T) {
 	}
 	if recovered || len(saved) != 1 || saved[0].Status != "stopped" {
 		t.Fatalf("session was not finalized cleanly on disk: recovered=%v sessions=%+v", recovered, saved)
+	}
+}
+
+
+func TestGameSessionHistoryCapsTotalTimelineSamples(t *testing.T) {
+	sessions := make([]GameSession, maxStoredGameSessions)
+	for i := range sessions {
+		session := GameSession{
+			ID: "session-" + strconv.Itoa(i), GameExe: "dota2.exe",
+			Status: "completed", StartedAt: int64(i+1),
+			EndedAt: int64(i+maxGameSessionSamples+1),
+			LastSampleAt: int64(i+maxGameSessionSamples+1),
+			SampleCount: maxGameSessionSamples,
+			Samples: make([]GameSessionSample, maxGameSessionSamples),
+		}
+		for j := range session.Samples {
+			session.Samples[j] = GameSessionSample{At: int64(i+j+1), CPUPercent: 50, HaveCPU: true}
+		}
+		sessions[i] = session
+	}
+	clean := sanitizeGameSessionHistory(sessions)
+	total := 0
+	for _, session := range clean {
+		total += len(session.Samples)
+	}
+	if total > maxGameSessionTotalSamples {
+		t.Fatalf("retained %d total samples, max %d", total, maxGameSessionTotalSamples)
+	}
+	if len(clean) != maxStoredGameSessions {
+		t.Fatalf("session summaries were dropped while trimming samples: got %d want %d", len(clean), maxStoredGameSessions)
+	}
+	if clean[len(clean)-1].SampleCount != maxGameSessionSamples {
+		t.Fatalf("whole-session sample count should remain intact: %+v", clean[len(clean)-1])
 	}
 }
