@@ -782,6 +782,7 @@ bind("#sOverlay","change",()=>saveSettings({overlayEnabled:$("#sOverlay").checke
 bind("#sOverlayLayout","change",()=>saveSettings({overlayLayout:$("#sOverlayLayout").value}));
 bind("#sOverlayPosition","change",()=>saveSettings({overlayPosition:$("#sOverlayPosition").value}));
 bind("#sOverlayOpacity","change",()=>saveSettings({overlayOpacity:Number($("#sOverlayOpacity").value)}));
+bind("#sOverlayOpacity","input",()=>$("#overlayOpacityLabel").textContent=$("#sOverlayOpacity").value+"%");
 bind("#sOverlayNetwork","change",()=>saveSettings({overlayShowNetwork:$("#sOverlayNetwork").checked}));
 bind("#sOverlayHardware","change",()=>saveSettings({overlayShowHardware:$("#sOverlayHardware").checked}));
 bind("#sPing","change",()=>saveSettings({pingTarget:$("#sPing").value}));
