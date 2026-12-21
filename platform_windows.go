@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"log"
@@ -291,6 +292,25 @@ func pingOnce(ip net.IP, timeout time.Duration) (time.Duration, bool) {
 		return 0, false
 	}
 	return time.Duration(rtt) * time.Millisecond, true
+}
+
+
+func runTraceroute(target string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 14*time.Second)
+	defer cancel()
+
+	command := exec.CommandContext(ctx, "tracert.exe", "-d", "-h", "12", "-w", "700", target)
+	output, err := command.CombinedOutput()
+	if len(output) > 48<<10 {
+		output = output[:48<<10]
+	}
+	if ctx.Err() != nil {
+		return string(output), errors.New("traceroute timed out after 14 seconds")
+	}
+	if err != nil && len(output) == 0 {
+		return "", err
+	}
+	return string(output), nil
 }
 
 // ---------- start with Windows (HKCU Run key) ----------
